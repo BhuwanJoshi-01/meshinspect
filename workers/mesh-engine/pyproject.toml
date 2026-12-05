@@ -8,6 +8,8 @@ dependencies = [
   "numpy>=1.26",
   "scipy>=1.11",
   "psycopg[binary]>=3.2",
+  # trimesh.proximity (used by version comparison) needs an r-tree backend
+  "rtree>=1.0",
 ]
 
 [dependency-groups]

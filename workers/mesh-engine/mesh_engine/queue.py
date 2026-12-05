@@ -48,6 +48,67 @@ class StoredMesh:
     format: str
 
 
+CLAIM_COMPARISON_SQL = """
+UPDATE comparisons
+SET status = 'running',
+    worker_id = %(worker_id)s,
+    claimed_at = now(),
+    started_at = now()
+WHERE id = (
+    SELECT id
+    FROM comparisons
+    WHERE status = 'queued'
+    ORDER BY created_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, mesh_a, mesh_b
+"""
+
+
+@dataclass(frozen=True)
+class ClaimedComparison:
+    comparison_id: str
+    mesh_a: str
+    mesh_b: str
+
+
+def claim_comparison(conn: psycopg.Connection, worker_id: str) -> ClaimedComparison | None:
+    with conn.transaction():
+        row = conn.execute(CLAIM_COMPARISON_SQL, {"worker_id": worker_id}).fetchone()
+    if row is None:
+        return None
+    return ClaimedComparison(
+        comparison_id=str(row[0]),
+        mesh_a=str(row[1]),
+        mesh_b=str(row[2]),
+    )
+
+
+def store_comparison(conn: psycopg.Connection, comparison_id: str, result: dict) -> None:
+    with conn.transaction():
+        conn.execute(
+            """
+            UPDATE comparisons
+            SET status = 'succeeded', finished_at = now(), result = %(result)s
+            WHERE id = %(comparison_id)s
+            """,
+            {"comparison_id": comparison_id, "result": Json(result)},
+        )
+
+
+def mark_comparison_failed(conn: psycopg.Connection, comparison_id: str, message: str) -> None:
+    with conn.transaction():
+        conn.execute(
+            """
+            UPDATE comparisons
+            SET status = 'failed', finished_at = now(), error = %(error)s
+            WHERE id = %(comparison_id)s
+            """,
+            {"comparison_id": comparison_id, "error": message[:2000]},
+        )
+
+
 def claim_job(conn: psycopg.Connection, worker_id: str) -> ClaimedJob | None:
     with conn.transaction():
         row = conn.execute(CLAIM_SQL, {"worker_id": worker_id}).fetchone()
