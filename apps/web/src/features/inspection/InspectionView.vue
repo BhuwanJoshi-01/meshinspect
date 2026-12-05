@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { MeshIssue } from '@meshinspect/shared-types';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { formatBytes, useMeshStore } from '../../stores/meshes.ts';
+import DiagnosticsPanel from '../diagnostics/DiagnosticsPanel.vue';
 import type { GeometryInfo, Projection, ViewMode } from '../mesh-viewer/MeshViewer.ts';
 import MeshViewport from '../mesh-viewer/MeshViewport.vue';
 
@@ -44,13 +46,31 @@ watch(
   () => void loadSource(),
 );
 
+const componentTotal = ref(0);
+
 function onLoaded(loaded: GeometryInfo): void {
   info.value = loaded;
   loadError.value = null;
+  componentTotal.value = viewport.value?.componentCount() ?? 0;
 }
 
 function onError(message: string): void {
   loadError.value = message;
+}
+
+/** Click an issue: draw its geometry and tween the camera onto it. */
+function onSelectIssue(issue: MeshIssue): void {
+  viewport.value?.showIssue(issue);
+  viewport.value?.focusIssue(issue.id);
+}
+
+function onToggleIssue(issueId: string, visible: boolean): void {
+  viewport.value?.setIssueVisible(issueId, visible);
+}
+
+function onIsolate(event: Event): void {
+  const value = Number((event.target as HTMLSelectElement).value);
+  viewport.value?.setIsolatedComponent(value >= 0 ? value : null);
 }
 
 const sizeRows = computed(() => {
@@ -159,6 +179,15 @@ function statusText(): string {
       >
         reset camera
       </button>
+      <select
+        v-if="componentTotal > 1"
+        class="rounded border border-surface-border bg-surface px-1 py-0.5 text-xs"
+        aria-label="Isolate connected body"
+        @change="onIsolate"
+      >
+        <option :value="-1">all bodies</option>
+        <option v-for="i in componentTotal" :key="i" :value="i - 1">body {{ i }}</option>
+      </select>
       <button
         class="ml-auto rounded px-2 py-1 text-ink-muted hover:text-ink"
         :aria-expanded="panelOpen"
@@ -207,13 +236,23 @@ function statusText(): string {
               <dd class="text-right font-mono text-xs">{{ row.value }}</dd>
             </template>
           </dl>
-          <p class="mt-2 text-xs" :class="engineIssues.length > 0 ? 'text-warning' : 'text-info'">
-            {{
-              engineIssues.length > 0
-                ? `${engineIssues.length} diagnostic issue${engineIssues.length === 1 ? '' : 's'} found. The issues panel lands in milestone 3.`
-                : 'No issues found by the topology and complexity analyzers.'
-            }}
-          </p>
+          <div class="mt-3">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              Diagnostics
+            </h3>
+            <p class="mb-2 mt-1 text-xs text-ink-muted">
+              Click an issue to highlight its geometry; uncheck to hide the highlight.
+            </p>
+            <DiagnosticsPanel
+              v-if="engineIssues.length > 0"
+              :issues="engineIssues"
+              @select="onSelectIssue"
+              @toggle="onToggleIssue"
+            />
+            <p v-else class="text-xs text-info">
+              No issues found by the topology and complexity analyzers.
+            </p>
+          </div>
           <p class="mt-1 text-[11px] text-ink-muted/70">
             engine {{ entry.analysis?.engine_version }} in
             {{ entry.analysis?.duration_ms ?? '-' }} ms

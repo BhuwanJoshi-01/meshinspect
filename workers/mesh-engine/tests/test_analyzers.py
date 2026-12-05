@@ -71,6 +71,9 @@ def test_open_box_reports_boundary_edges() -> None:
     assert boundary.count == 4
     assert boundary.region == "exact"
     assert len(boundary.affected_edge_vertex_pairs) == 4
+    # the viewer draws from coordinates, not indices
+    assert len(boundary.affected_edge_segments) == 4
+    assert all(len(seg) == 6 for seg in boundary.affected_edge_segments)
 
 
 def test_two_cubes_report_multiple_bodies() -> None:
@@ -94,6 +97,8 @@ def test_flipped_face_reports_inconsistent_winding() -> None:
     winding = next(issue for issue in issues if issue.code == "topology.inconsistent-winding")
     assert winding.count > 0
     assert winding.affected_face_indices
+    assert len(winding.affected_face_triangles) == winding.count
+    assert all(len(tri) == 9 for tri in winding.affected_face_triangles)
 
 
 def test_non_manifold_edge_detected() -> None:

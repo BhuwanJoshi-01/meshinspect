@@ -1,3 +1,4 @@
+import type { MeshIssue, Severity } from '@meshinspect/shared-types';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -20,6 +21,22 @@ export interface GeometryInfo {
 
 const BACKGROUND = 0x0c1117;
 const MODEL_COLOR = 0x9db8d9;
+
+const SEVERITY_COLORS: Record<Severity, number> = {
+  error: 0xf26d6d,
+  warning: 0xe8b04d,
+  info: 0x6fc2a8,
+};
+
+const FOCUS_DURATION_MS = 350;
+
+interface FocusAnim {
+  startTarget: THREE.Vector3;
+  endTarget: THREE.Vector3;
+  startPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+  startedAt: number;
+}
 
 /**
  * Owns the WebGL scene for one inspected mesh.
@@ -50,6 +67,12 @@ export class MeshViewer {
   private mode: ViewMode = 'solid';
   private projection: Projection = 'perspective';
   private boundingSphere = new THREE.Sphere();
+
+  private overlays = new Map<string, THREE.Group>();
+  private focusAnim: FocusAnim | null = null;
+  private components: number[][] = [];
+  private isolatedComponent: number | null = null;
+  private fullGeometry: THREE.BufferGeometry | null = null;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -86,6 +109,10 @@ export class MeshViewer {
   /** Loads a mesh file buffer and replaces whatever was shown before. */
   load(buffer: ArrayBuffer, format: MeshFormat): GeometryInfo {
     this.clearModel();
+    this.clearIssues();
+    this.focusAnim = null;
+    this.isolatedComponent = null;
+    this.fullGeometry = null;
     let parsed: THREE.Object3D;
     if (format === 'stl') {
       const geometry = new STLLoader().parse(buffer);
@@ -109,6 +136,7 @@ export class MeshViewer {
     this.boundingSphere = new THREE.Box3()
       .setFromObject(parsed)
       .getBoundingSphere(new THREE.Sphere());
+    this.computeComponents();
 
     // scale helpers to the model so the grid stays useful for any unit
     const radius = Math.max(this.boundingSphere.radius, 1e-6);
@@ -162,8 +190,288 @@ export class MeshViewer {
     }
   }
 
+  /**
+   * Draws the geometry an issue points at: edges as lines, faces as bright
+   * triangles, vertices as points. Overlays sit on top of the model
+   * (depthTest off) so they stay visible from any angle.
+   */
+  showIssue(issue: MeshIssue): void {
+    const group = this.buildOverlay(issue);
+    if (group === null) return;
+    this.clearOverlay(issue.id);
+    this.overlays.set(issue.id, group);
+    this.scene.add(group);
+  }
+
+  setIssueVisible(issueId: string, visible: boolean): void {
+    this.overlays.get(issueId)?.traverse((obj) => {
+      obj.visible = visible;
+    });
+  }
+
+  clearIssue(issueId: string): void {
+    this.clearOverlay(issueId);
+  }
+
+  clearIssues(): void {
+    for (const id of [...this.overlays.keys()]) this.clearOverlay(id);
+  }
+
+  /** Tweens the camera onto the geometry of one issue. */
+  focusIssue(issueId: string): void {
+    const group = this.overlays.get(issueId);
+    if (group === undefined || !group.visible) return;
+    const box = new THREE.Box3().setFromObject(group);
+    if (box.isEmpty()) return;
+    this.focusOn(box);
+  }
+
+  /** Number of connected face components found in the loaded geometry. */
+  componentCount(): number {
+    return this.components.length;
+  }
+
+  /**
+   * Shows only the faces of one connected component, or everything again
+   * when index is null.
+   */
+  setIsolatedComponent(index: number | null): void {
+    if (!this.mesh) return;
+    this.isolatedComponent = index;
+    this.applyIsolation();
+  }
+
+  private clearOverlay(issueId: string): void {
+    const group = this.overlays.get(issueId);
+    if (group === undefined) return;
+    this.scene.remove(group);
+    group.traverse((obj) => {
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.LineSegments ||
+        obj instanceof THREE.Points
+      ) {
+        obj.geometry.dispose();
+        const material = obj.material;
+        if (Array.isArray(material)) {
+          for (const m of material) m.dispose();
+        } else {
+          material.dispose();
+        }
+      }
+    });
+    this.overlays.delete(issueId);
+  }
+
+  private buildOverlay(issue: MeshIssue): THREE.Group | null {
+    const color = SEVERITY_COLORS[issue.severity] ?? SEVERITY_COLORS.info;
+    const group = new THREE.Group();
+    group.name = `issue-overlay:${issue.id}`;
+
+    const segments = issue.affectedEdgeSegments ?? [];
+    if (segments.length > 0) {
+      const positions = new Float32Array(segments.length * 6);
+      segments.forEach((seg, i) => {
+        positions.set(seg, i * 6);
+      });
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const lines = new THREE.LineSegments(
+        geometry,
+        new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }),
+      );
+      lines.renderOrder = 20;
+      group.add(lines);
+    }
+
+    const triangles = issue.affectedFaceTriangles ?? [];
+    if (triangles.length > 0) {
+      const positions = new Float32Array(triangles.length * 9);
+      triangles.forEach((tri, i) => {
+        positions.set(tri, i * 9);
+      });
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mesh = new THREE.Mesh(
+        geometry,
+        new THREE.MeshBasicMaterial({
+          color,
+          depthTest: false,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.renderOrder = 10;
+      group.add(mesh);
+    }
+
+    const vertices = issue.affectedVertexPositions ?? [];
+    if (vertices.length > 0) {
+      const positions = new Float32Array(vertices.length * 3);
+      vertices.forEach((pos, i) => {
+        positions.set(pos, i * 3);
+      });
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const points = new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({ color, depthTest: false, size: 8, sizeAttenuation: false }),
+      );
+      points.renderOrder = 20;
+      group.add(points);
+    }
+
+    return group.children.length > 0 ? group : null;
+  }
+
+  private focusOn(box: THREE.Box3): void {
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-6);
+    const active = this.controls.object;
+    const direction = active.position.clone().sub(this.controls.target);
+    if (direction.lengthSq() < 1e-12) direction.set(1, 0.7, 1);
+    direction.normalize();
+
+    let distance: number;
+    if (active instanceof THREE.PerspectiveCamera) {
+      distance = (radius / Math.sin((active.fov * Math.PI) / 360)) * 1.35;
+    } else {
+      distance = radius * 4;
+    }
+
+    this.focusAnim = {
+      startTarget: this.controls.target.clone(),
+      endTarget: center.clone(),
+      startPos: active.position.clone(),
+      endPos: center.clone().addScaledVector(direction, distance),
+      startedAt: performance.now(),
+    };
+  }
+
+  private stepFocus(now: number): void {
+    const anim = this.focusAnim;
+    if (anim === null) return;
+    const t = Math.min((now - anim.startedAt) / FOCUS_DURATION_MS, 1);
+    const eased = t * t * (3 - 2 * t); // smoothstep
+    const active = this.controls.object;
+    active.position.lerpVectors(anim.startPos, anim.endPos, eased);
+    this.controls.target.lerpVectors(anim.startTarget, anim.endTarget, eased);
+    if (t >= 1) this.focusAnim = null;
+  }
+
+  /**
+   * Connected components of the loaded geometry, via a union-find over faces
+   * that share a vertex. Computed client-side so isolation works for every
+   * format without engine support.
+   */
+  private computeComponents(): number[][] {
+    if (this.mesh === null) {
+      this.components = [];
+      return [];
+    }
+    const geometry = this.mesh.geometry as THREE.BufferGeometry;
+    const position = geometry.getAttribute('position');
+    const faceCount = geometry.index ? geometry.index.count / 3 : position.count / 3;
+
+    const parent = new Int32Array(faceCount);
+    for (let i = 0; i < faceCount; i += 1) parent[i] = i;
+    // typed array reads are number | undefined under noUncheckedIndexedAccess;
+    // out-of-range indices cannot happen but the guard keeps types honest
+    const getParent = (i: number): number => parent[i] ?? i;
+    const find = (i: number): number => {
+      let root = i;
+      for (;;) {
+        const next = getParent(root);
+        if (next === root) break;
+        root = next;
+      }
+      let walk = i;
+      while (walk !== root) {
+        const next = getParent(walk);
+        parent[walk] = root;
+        walk = next;
+      }
+      return root;
+    };
+    const union = (a: number, b: number): void => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[ra] = rb;
+    };
+
+    // vertex key -> faces touching it; faces sharing a key get unioned
+    const facesByVertex = new Map<string, number[]>();
+    const vertexOf = (faceIndex: number, corner: number): [number, number, number] => {
+      const i = geometry.index
+        ? geometry.index.getX(faceIndex * 3 + corner)
+        : faceIndex * 3 + corner;
+      return [position.getX(i), position.getY(i), position.getZ(i)];
+    };
+    for (let face = 0; face < faceCount; face += 1) {
+      for (let corner = 0; corner < 3; corner += 1) {
+        const [x, y, z] = vertexOf(face, corner);
+        const key = `${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`;
+        const bucket = facesByVertex.get(key);
+        if (bucket === undefined) facesByVertex.set(key, [face]);
+        else {
+          const first = bucket[0] ?? face;
+          for (const other of bucket) union(first, other);
+          bucket.push(face);
+        }
+      }
+    }
+
+    const groups = new Map<number, number[]>();
+    for (let face = 0; face < faceCount; face += 1) {
+      const root = find(face);
+      const bucket = groups.get(root);
+      if (bucket === undefined) groups.set(root, [face]);
+      else bucket.push(face);
+    }
+    this.components = [...groups.values()];
+    return this.components;
+  }
+
+  private applyIsolation(): void {
+    if (this.mesh === null) return;
+    if (this.isolatedComponent === null || this.components.length === 0) {
+      // restore the full geometry
+      if (this.fullGeometry !== null) {
+        this.mesh.geometry = this.fullGeometry;
+        this.fullGeometry = null;
+      }
+      this.applyMode();
+      return;
+    }
+    const component = this.components[this.isolatedComponent];
+    if (component === undefined) return;
+
+    if (this.fullGeometry === null) this.fullGeometry = this.mesh.geometry as THREE.BufferGeometry;
+    const full = this.fullGeometry;
+    const subset = new THREE.BufferGeometry();
+    const position = full.getAttribute('position') as THREE.BufferAttribute;
+    const normal = full.getAttribute('normal') as THREE.BufferAttribute | undefined;
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    for (const face of component) {
+      for (let corner = 0; corner < 3; corner += 1) {
+        const i = full.index ? full.index.getX(face * 3 + corner) : face * 3 + corner;
+        positions.push(position.getX(i), position.getY(i), position.getZ(i));
+        if (normal !== undefined) normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+      }
+    }
+    subset.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    if (normal !== undefined)
+      subset.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    this.mesh.geometry = subset;
+    this.applyMode();
+  }
+
   /** Frames the whole model: target at its center, camera pulled back far enough. */
   fitCamera(): void {
+    this.focusAnim = null;
     const center = this.boundingSphere.center.clone();
     const radius = Math.max(this.boundingSphere.radius, 1e-6);
     this.controls.target.copy(center);
@@ -312,6 +620,7 @@ export class MeshViewer {
   private animate = (): void => {
     if (this.disposed) return;
     this.animationId = requestAnimationFrame(this.animate);
+    this.stepFocus(performance.now());
     this.controls.update();
     this.renderer.render(this.scene, this.controls.object);
   };
