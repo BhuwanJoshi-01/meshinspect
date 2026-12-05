@@ -25,6 +25,9 @@ services:
   api:
     profiles: ["full"]
     build: ./apps/api
+    # Bound the API so a single request cannot starve the host.
+    mem_limit: 512m
+    cpus: 1.0
     environment:
       MI_ADDR: ":8080"
       MI_DATABASE_URL: postgres://meshinspect:meshinspect@postgres:5432/meshinspect?sslmode=disable
@@ -40,6 +43,10 @@ services:
   engine:
     profiles: ["full"]
     build: ./workers/mesh-engine
+    # The engine loads whole meshes into memory; cap it so a dense file
+    # cannot take the machine down.
+    mem_limit: 2g
+    cpus: 2.0
     environment:
       MI_DATABASE_URL: postgres://meshinspect:meshinspect@postgres:5432/meshinspect?sslmode=disable
       MI_DATA_DIR: /data

@@ -3,8 +3,14 @@
 All notable changes to this project are documented in this file.
 Versions follow [semver.org](https://semver.org/). Dates are `YYYY-MM-DD`.
 
-## Unreleased
+## 0.1.0 (2026-12-06)
 
+First public release: the whole roadmap, milestone by milestone.
+
+- Production readiness: GitHub Actions CI with a single `ci-ok` gate,
+  gitleaks secret scanning, a release workflow on tags, container resource
+  limits, upload-validation tests, and docs for architecture, the API and
+  mesh analysis.
 - Projects: create, rename and delete non-default projects; uploads choose
   their project, and the workspace shows and manages the list.
 - Inspection history: every stored analysis of a mesh is listed with its

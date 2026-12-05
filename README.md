@@ -9,7 +9,7 @@ MeshInspect is an open-source 3D mesh inspection and diagnostics platform. Uploa
 
 ![MeshInspect inspector: an open cube whose boundary edges are highlighted in red, with the diagnostics panel listing the open-boundary issue](docs/images/m3-diagnostics.png)
 
-> **Status: pre-release.** The project is under active development and nothing here is a stable release yet. The sections below describe what the application is built to do; each milestone tag on this repository marks what works today.
+> **Status: 0.1.0.** The first public release. Import, inspect, diagnose, report and compare all work end to end; the API surface may still change before 1.0, and each tag on this repository marks what a version added.
 
 ## What it does
 
@@ -36,7 +36,7 @@ make web-dev   # web on :5173        (terminal 3)
 Then open http://localhost:5173 and drop an STL, OBJ or PLY into the
 workspace.
 
-Reference: [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md) · [security](SECURITY.md)
+Reference: [architecture](docs/architecture.md) · [api](docs/api.md) · [mesh analysis](docs/mesh-analysis.md) · [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md) · [security](SECURITY.md)
 
 ## How it works
 
