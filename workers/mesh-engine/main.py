@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import time
 import traceback
@@ -22,10 +23,11 @@ import psycopg
 import trimesh
 
 from mesh_engine import __version__
-from mesh_engine.analyzers import complexity, topology
+from mesh_engine.analyzers import complexity, geometry, normals, topology
 from mesh_engine.models import AnalysisResult
 from mesh_engine.queue import (
     claim_job,
+    is_cancelled,
     load_mesh,
     mark_failed,
     mark_succeeded,
@@ -34,16 +36,40 @@ from mesh_engine.queue import (
 
 DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_MAX_TRIANGLES = 5_000_000
+DEFAULT_JOB_TIMEOUT_SECONDS = 300.0
 
 
-def analyze_mesh(mesh: trimesh.Trimesh, max_triangles: int) -> AnalysisResult:
-    """Run every M2 analyzer over a mesh and package the result."""
+class JobTimeout(Exception):
+    """Raised by the alarm signal when a job runs too long."""
+
+
+def _on_alarm(_signum: int, _frame: object) -> None:
+    raise JobTimeout("analysis exceeded its time limit")
+
+
+def analyze_mesh(
+    mesh: trimesh.Trimesh,
+    max_triangles: int,
+    mesh_path: str | None = None,
+    mesh_format: str | None = None,
+) -> AnalysisResult:
+    """Run every analyzer over a mesh and package the result."""
     if len(mesh.faces) > max_triangles:
         raise ValueError(
             f"mesh has {len(mesh.faces):,} faces, above the {max_triangles:,} triangle limit"
         )
     started = time.monotonic()
-    issues = topology.analyze(mesh) + complexity.analyze(mesh)
+    raw_mesh = None
+    if mesh_path is not None:
+        # unprocessed copy for duplicate detection; freed before returning
+        raw_mesh = trimesh.load(mesh_path, process=False, force="mesh")
+    issues = (
+        topology.analyze(mesh)
+        + geometry.analyze(mesh, raw_mesh, mesh_format)
+        + normals.analyze(mesh)
+        + complexity.analyze(mesh)
+    )
+    del raw_mesh
     stats = complexity.build_stats(mesh)
     return AnalysisResult(
         engine_version=__version__,
@@ -60,7 +86,9 @@ def process_job(conn: psycopg.Connection, worker_id: str) -> str | None:
     if job is None:
         return None
 
+    timeout = float(os.environ.get("MI_JOB_TIMEOUT_SECONDS", DEFAULT_JOB_TIMEOUT_SECONDS))
     try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
         mesh_row = load_mesh(conn, job.mesh_id)
         if mesh_row is None:
             mark_failed(conn, job.job_id, "mesh row disappeared before the worker could load it")
@@ -72,12 +100,22 @@ def process_job(conn: psycopg.Connection, worker_id: str) -> str | None:
             mark_failed(conn, job.job_id, "file contains no faces")
             return job.job_id
 
-        result = analyze_mesh(mesh, max_triangles)
+        if is_cancelled(conn, job.job_id):
+            return job.job_id
+
+        result = analyze_mesh(mesh, max_triangles, mesh_row.storage_path, mesh_row.format)
+
+        if is_cancelled(conn, job.job_id):
+            return job.job_id
         store_analysis(conn, job.job_id, job.mesh_id, __version__, result.to_dict())
         mark_succeeded(conn, job.job_id)
+    except JobTimeout as exc:
+        mark_failed(conn, job.job_id, str(exc))
     except Exception as exc:  # noqa: BLE001 - the worker must survive bad meshes
         traceback.print_exc()
         mark_failed(conn, job.job_id, f"{type(exc).__name__}: {exc}")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
     return job.job_id
 
 
@@ -109,6 +147,9 @@ def main() -> int:
 
     if args.check:
         return self_check()
+
+    # job timeouts arrive as SIGALRM in the worker's main thread
+    signal.signal(signal.SIGALRM, _on_alarm)
 
     dsn = os.environ.get("MI_DATABASE_URL")
     if not dsn:

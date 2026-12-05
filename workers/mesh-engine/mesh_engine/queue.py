@@ -67,6 +67,15 @@ def load_mesh(conn: psycopg.Connection, mesh_id: str) -> StoredMesh | None:
     return StoredMesh(storage_path=str(row[0]), filename=str(row[1]), format=str(row[2]))
 
 
+def is_cancelled(conn: psycopg.Connection, job_id: str) -> bool:
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT status FROM analysis_jobs WHERE id = %(job_id)s",
+            {"job_id": job_id},
+        ).fetchone()
+    return row is not None and row[0] == "cancelled"
+
+
 def mark_succeeded(conn: psycopg.Connection, job_id: str) -> None:
     with conn.transaction():
         conn.execute(

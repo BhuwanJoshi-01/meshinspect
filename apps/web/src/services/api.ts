@@ -135,6 +135,10 @@ export function getJob(jobId: string): Promise<JobRecord> {
   return request(`/jobs/${jobId}`);
 }
 
+export function cancelJob(jobId: string): Promise<JobRecord> {
+  return request(`/jobs/${jobId}/cancel`, { method: 'POST' });
+}
+
 export function getAnalysis(meshId: string): Promise<AnalysisResponse> {
   return request(`/meshes/${meshId}/analysis`);
 }

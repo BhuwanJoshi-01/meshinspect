@@ -4,7 +4,7 @@ import numpy as np
 import trimesh
 
 from main import analyze_mesh
-from mesh_engine.analyzers import complexity, topology
+from mesh_engine.analyzers import complexity, geometry, normals, topology
 from mesh_engine.models import AnalysisResult
 
 CUBE_VERTICES = np.array(
@@ -91,14 +91,51 @@ def test_flipped_face_reports_inconsistent_winding() -> None:
     faces[0] = [faces[0][1], faces[0][0], faces[0][2]]  # reverse one triangle
     mesh.faces = faces
     assert not mesh.is_winding_consistent
-    issues = topology.analyze(mesh)
+    issues = normals.analyze(mesh)
     codes = [issue.code for issue in issues]
-    assert "topology.inconsistent-winding" in codes
-    winding = next(issue for issue in issues if issue.code == "topology.inconsistent-winding")
+    assert "normals.inconsistent-winding" in codes
+    winding = next(issue for issue in issues if issue.code == "normals.inconsistent-winding")
     assert winding.count > 0
+    assert winding.category == "normals"
     assert winding.affected_face_indices
     assert len(winding.affected_face_triangles) == winding.count
     assert all(len(tri) == 9 for tri in winding.affected_face_triangles)
+
+
+def test_degenerate_face_detected() -> None:
+    vertices = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [0.5, 0.0, 0.0],  # collinear with neighbours: zero-area face
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 2.0, 0.0],
+        ]
+    )
+    faces = np.array([[0, 1, 2], [3, 4, 5]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    issues = geometry.analyze(mesh)
+    degenerate = next((i for i in issues if i.code == "geometry.degenerate-faces"), None)
+    assert degenerate is not None
+    assert degenerate.count == 1
+
+
+def test_duplicate_vertices_and_faces_detected() -> None:
+    vertices = np.vstack([CUBE_VERTICES, CUBE_VERTICES[0]])
+    faces = np.vstack([CUBE_FACES, [[0, 2, 1]]])
+    raw = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    processed = trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
+    issues = geometry.analyze(processed, raw)
+    codes = [issue.code for issue in issues]
+    assert "geometry.duplicate-vertices" in codes
+    assert "geometry.duplicate-faces" in codes
+    duplicates = next(i for i in issues if i.code == "geometry.duplicate-vertices")
+    assert duplicates.count == 1
+
+    # STL stores per-facet vertices by design; the check must not fire there
+    stl_issues = geometry.analyze(processed, raw, "stl")
+    assert "geometry.duplicate-vertices" not in [i.code for i in stl_issues]
 
 
 def test_non_manifold_edge_detected() -> None:

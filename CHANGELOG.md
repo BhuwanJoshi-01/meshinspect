@@ -5,6 +5,16 @@ Versions follow [semver.org](https://semver.org/). Dates are `YYYY-MM-DD`.
 
 ## Unreleased
 
+- Geometry and normals analyzers: degenerate zero-area faces, duplicate
+  vertices (OBJ/PLY only - STL stores per-facet vertices by design),
+  duplicate faces, and inconsistent winding moved into its own normals
+  category.
+- A normals view mode draws one line per face along its normal, built from
+  the position attribute so it works for indexed and unindexed geometry.
+- Job guardrails: a per-job time limit (SIGALRM in the worker), a cancel
+  endpoint the worker honours before storing results, and a cancel button
+  in the inspector while a job is queued or running.
+
 - Visual diagnostics: the inspector lists every issue with its severity and
   count. Clicking one draws the affected edges, faces or vertices on top of
   the model and tweens the camera onto them; checkboxes hide a highlight

@@ -119,6 +119,43 @@ func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleCancelJob cancels a queued or running job. The worker checks the
+// status before storing results, so a running job stops cleanly.
+func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserIDFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	jobID := chi.URLParam(r, "jobID")
+
+	job, err := s.jobOwnedBy(r, jobID, userID)
+	if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			writeError(w, http.StatusNotFound, "job not found")
+		default:
+			writeError(w, http.StatusInternalServerError, "could not load job")
+		}
+		return
+	}
+	if isTerminalStatus(job.Status) {
+		writeError(w, http.StatusConflict, "job already finished")
+		return
+	}
+
+	_, err = s.DB.ExecContext(r.Context(), `
+		UPDATE analysis_jobs
+		SET status = 'cancelled', finished_at = now()
+		WHERE id = $1`, jobID,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not cancel job")
+		return
+	}
+	writeJSON(w, http.StatusOK, newJobResponse(job))
+}
+
 func isTerminalStatus(status string) bool {
 	switch status {
 	case analysis.StatusSucceeded, analysis.StatusFailed, analysis.StatusCancelled:

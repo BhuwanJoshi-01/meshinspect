@@ -49,7 +49,7 @@ A Go API handles uploads, projects and jobs; a Python worker claims analysis job
 | M1 foundation            | scaffold, STL upload, 3D viewer with controls       | done    |
 | M2 analysis engine       | trimesh pipeline, watertightness, edges, components | done    |
 | M3 visual diagnostics    | issue panel, geometry highlighting, camera focus    | done    |
-| M4 geometry intelligence | degenerate faces, duplicates, normals, complexity   | pending |
+| M4 geometry intelligence | degenerate faces, duplicates, normals, complexity   | done    |
 | M5 reports and projects  | history, JSON/HTML export, version comparison       | pending |
 | M6 production readiness  | limits, tests, CI, docs, docker deployment          | pending |
 
