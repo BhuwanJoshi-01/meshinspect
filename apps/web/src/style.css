@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* engineering dark theme: the viewport and panels share one dark surface */
+@theme {
+  --color-surface: #10151c;
+  --color-surface-raised: #161d26;
+  --color-surface-border: #2a3542;
+  --color-ink: #d7dee8;
+  --color-ink-muted: #8b98a8;
+  --color-accent: #4da3ff;
+  --color-error: #f26d6d;
+  --color-warning: #e8b04d;
+  --color-info: #6fc2a8;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+}

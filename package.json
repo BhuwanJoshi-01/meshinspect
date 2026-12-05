@@ -1,0 +1,25 @@
+{
+  "name": "meshinspect-monorepo",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "biome ci . && pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "fix": "biome check --write .",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "web:dev": "pnpm --filter @meshinspect/web dev",
+    "web:build": "pnpm --filter @meshinspect/web build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "typescript": "6.0.3"
+  }
+}

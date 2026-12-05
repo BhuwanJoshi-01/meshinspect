@@ -3,6 +3,10 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# go
+bin/
+*.test
+
 # python
 __pycache__/
 *.pyc

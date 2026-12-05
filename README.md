@@ -25,10 +25,16 @@ MeshInspect is an open-source 3D mesh inspection and diagnostics platform. Uploa
 ```bash
 git clone https://github.com/BhuwanJoshi-01/meshinspect.git
 cd meshinspect
-docker compose up --build   # postgres, api, engine and web
+pnpm install
+make up        # postgres            (terminal 1)
+make api-dev   # api on :8080        (terminal 2)
+make web-dev   # web on :5173        (terminal 3)
 ```
 
-Reference: [architecture](docs/architecture.md) · [api](docs/api.md) · [mesh analysis](docs/mesh-analysis.md) · [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md) · [security](SECURITY.md)
+Then open http://localhost:5173 and drop an STL, OBJ or PLY into the
+workspace.
+
+Reference: [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md) · [security](SECURITY.md)
 
 ## How it works
 
@@ -36,14 +42,14 @@ A Go API handles uploads, projects and jobs; a Python worker claims analysis job
 
 ## Roadmap
 
-| milestone | what lands | status |
-| --------- | ---------- | ------ |
-| M1 foundation | scaffold, STL upload, 3D viewer with controls | pending |
-| M2 analysis engine | trimesh pipeline, watertightness, edges, components | pending |
-| M3 visual diagnostics | issue panel, geometry highlighting, camera focus | pending |
-| M4 geometry intelligence | degenerate faces, duplicates, normals, complexity | pending |
-| M5 reports and projects | history, JSON/HTML export, version comparison | pending |
-| M6 production readiness | limits, tests, CI, docs, docker deployment | pending |
+| milestone                | what lands                                          | status  |
+| ------------------------ | --------------------------------------------------- | ------- |
+| M1 foundation            | scaffold, STL upload, 3D viewer with controls       | done    |
+| M2 analysis engine       | trimesh pipeline, watertightness, edges, components | pending |
+| M3 visual diagnostics    | issue panel, geometry highlighting, camera focus    | pending |
+| M4 geometry intelligence | degenerate faces, duplicates, normals, complexity   | pending |
+| M5 reports and projects  | history, JSON/HTML export, version comparison       | pending |
+| M6 production readiness  | limits, tests, CI, docs, docker deployment          | pending |
 
 ## Changes
 

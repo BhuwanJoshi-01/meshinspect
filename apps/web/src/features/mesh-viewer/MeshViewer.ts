@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import type { MeshFormat } from '../../stores/meshes.ts';
+
+export type ViewMode = 'solid' | 'wireframe' | 'xray';
+export type Projection = 'perspective' | 'orthographic';
+
+export interface GeometryInfo {
+  vertexCount: number;
+  faceCount: number;
+  boundingBox: {
+    min: [number, number, number];
+    max: [number, number, number];
+    size: [number, number, number];
+  };
+}
+
+const BACKGROUND = 0x0c1117;
+const MODEL_COLOR = 0x9db8d9;
+
+/**
+ * Owns the WebGL scene for one inspected mesh.
+ *
+ * The geometry is centered on load (coordinates are kept in the file's own
+ * units; only the centering translation is applied so orbiting feels right).
+ * Camera distance, near/far planes and the orthographic frustum are all
+ * derived from the bounding sphere, which keeps meshes of any declared unit
+ * viewable without rescaling.
+ */
+export class MeshViewer {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private perspCamera: THREE.PerspectiveCamera;
+  private orthoCamera: THREE.OrthographicCamera;
+  private controls: OrbitControls;
+  private container: HTMLElement;
+  private resizeObserver: ResizeObserver;
+  private animationId = 0;
+  private disposed = false;
+
+  private object: THREE.Object3D | null = null;
+  private mesh: THREE.Mesh | null = null;
+  private grid: THREE.GridHelper;
+  private axes: THREE.AxesHelper;
+  private bboxHelper: THREE.Box3Helper | null = null;
+
+  private mode: ViewMode = 'solid';
+  private projection: Projection = 'perspective';
+  private boundingSphere = new THREE.Sphere();
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(BACKGROUND);
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(BACKGROUND);
+    this.perspCamera = new THREE.PerspectiveCamera(45, 1, 0.01, 10000);
+    this.orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10000);
+
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x22303c, 1.1);
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(1, 1.4, 1);
+    const fill = new THREE.DirectionalLight(0x8899aa, 0.5);
+    fill.position.set(-1, -0.6, -1);
+    this.scene.add(hemi, key, fill);
+
+    this.grid = new THREE.GridHelper(10, 10, 0x3a4a5c, 0x232e3a);
+    this.axes = new THREE.AxesHelper(1);
+    this.scene.add(this.grid, this.axes);
+
+    this.controls = new OrbitControls(this.perspCamera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.animate();
+  }
+
+  /** Loads a mesh file buffer and replaces whatever was shown before. */
+  load(buffer: ArrayBuffer, format: MeshFormat): GeometryInfo {
+    this.clearModel();
+    let parsed: THREE.Object3D;
+    if (format === 'stl') {
+      const geometry = new STLLoader().parse(buffer);
+      parsed = new THREE.Mesh(geometry, this.material());
+    } else if (format === 'ply') {
+      const geometry = new PLYLoader().parse(buffer);
+      geometry.computeVertexNormals();
+      parsed = new THREE.Mesh(geometry, this.material());
+    } else {
+      parsed = new OBJLoader().parse(new TextDecoder().decode(buffer));
+    }
+
+    // center on the origin so orbiting feels natural; units are preserved
+    const box = new THREE.Box3().setFromObject(parsed);
+    const center = box.getCenter(new THREE.Vector3());
+    parsed.position.sub(center);
+
+    this.object = parsed;
+    this.scene.add(parsed);
+    this.mesh = this.findFirstMesh(parsed);
+    this.boundingSphere = new THREE.Box3()
+      .setFromObject(parsed)
+      .getBoundingSphere(new THREE.Sphere());
+
+    // scale helpers to the model so the grid stays useful for any unit
+    const radius = Math.max(this.boundingSphere.radius, 1e-6);
+    this.grid.scale.setScalar((radius * 2.2) / 10);
+    this.axes.scale.setScalar(radius * 1.1);
+
+    this.resizeNearFar();
+    this.fitCamera();
+    this.applyMode();
+    return this.info();
+  }
+
+  setMode(mode: ViewMode): void {
+    this.mode = mode;
+    this.applyMode();
+  }
+
+  setProjection(projection: Projection): void {
+    this.projection = projection;
+    const target = this.controls.target.clone();
+    if (projection === 'orthographic') {
+      this.orthoCamera.position.copy(this.perspCamera.position);
+      this.orthoCamera.zoom = 1;
+      this.controls.object = this.orthoCamera;
+    } else {
+      this.perspCamera.position.copy(this.orthoCamera.position);
+      this.controls.object = this.perspCamera;
+    }
+    this.controls.target.copy(target);
+    this.resize();
+    this.controls.update();
+  }
+
+  setShowGrid(show: boolean): void {
+    this.grid.visible = show;
+  }
+
+  setShowAxes(show: boolean): void {
+    this.axes.visible = show;
+  }
+
+  setShowBoundingBox(show: boolean): void {
+    if (show && !this.bboxHelper && this.object) {
+      this.bboxHelper = new THREE.Box3Helper(new THREE.Box3().setFromObject(this.object), 0xe8b04d);
+      this.scene.add(this.bboxHelper);
+    } else if (!show && this.bboxHelper) {
+      this.scene.remove(this.bboxHelper);
+      this.bboxHelper.geometry.dispose();
+      (this.bboxHelper.material as THREE.Material).dispose();
+      this.bboxHelper = null;
+    }
+  }
+
+  /** Frames the whole model: target at its center, camera pulled back far enough. */
+  fitCamera(): void {
+    const center = this.boundingSphere.center.clone();
+    const radius = Math.max(this.boundingSphere.radius, 1e-6);
+    this.controls.target.copy(center);
+
+    const direction = new THREE.Vector3(1, 0.7, 1).normalize();
+    if (this.projection === 'perspective') {
+      const distance = (radius / Math.sin((this.perspCamera.fov * Math.PI) / 360)) * 1.15;
+      this.perspCamera.position.copy(center).addScaledVector(direction, distance);
+      this.perspCamera.near = Math.max(radius / 1000, 1e-4);
+      this.perspCamera.far = radius * 100;
+    } else {
+      this.orthoCamera.position.copy(center).addScaledVector(direction, radius * 4);
+      this.orthoCamera.near = Math.max(radius / 1000, 1e-4);
+      this.orthoCamera.far = radius * 100;
+      this.orthoCamera.zoom = 1;
+    }
+    this.perspCamera.updateProjectionMatrix();
+    this.orthoCamera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  info(): GeometryInfo {
+    if (!this.mesh) {
+      return {
+        vertexCount: 0,
+        faceCount: 0,
+        boundingBox: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] },
+      };
+    }
+    const geometry = this.mesh.geometry as THREE.BufferGeometry;
+    const position = geometry.getAttribute('position');
+    const faceCount = geometry.index ? geometry.index.count / 3 : position.count / 3;
+    // setFromObject handles both regular and interleaved attribute buffers
+    const box = new THREE.Box3().setFromObject(this.mesh);
+    const min = box.min.toArray() as [number, number, number];
+    const max = box.max.toArray() as [number, number, number];
+    const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]] as [number, number, number];
+    return { vertexCount: position.count, faceCount, boundingBox: { min, max, size } };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.animationId);
+    this.resizeObserver.disconnect();
+    this.clearModel();
+    this.controls.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private material(): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: MODEL_COLOR,
+      flatShading: true,
+      metalness: 0.05,
+      roughness: 0.85,
+    });
+  }
+
+  private applyMode(): void {
+    if (!this.mesh) return;
+    const material = this.mesh.material as THREE.MeshStandardMaterial;
+    switch (this.mode) {
+      case 'solid':
+        material.wireframe = false;
+        material.transparent = false;
+        material.opacity = 1;
+        material.depthWrite = true;
+        material.side = THREE.FrontSide;
+        break;
+      case 'wireframe':
+        material.wireframe = true;
+        material.transparent = false;
+        material.opacity = 1;
+        material.depthWrite = true;
+        material.side = THREE.FrontSide;
+        break;
+      case 'xray':
+        material.wireframe = false;
+        material.transparent = true;
+        material.opacity = 0.28;
+        material.depthWrite = false;
+        material.side = THREE.DoubleSide;
+        break;
+    }
+    material.needsUpdate = true;
+  }
+
+  private clearModel(): void {
+    if (this.object) {
+      this.scene.remove(this.object);
+      this.object.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry.dispose();
+          const material = child.material;
+          if (Array.isArray(material)) {
+            for (const m of material) m.dispose();
+          } else {
+            material.dispose();
+          }
+        }
+      });
+      this.object = null;
+      this.mesh = null;
+    }
+    if (this.bboxHelper) {
+      this.scene.remove(this.bboxHelper);
+      this.bboxHelper = null;
+    }
+  }
+
+  private findFirstMesh(root: THREE.Object3D): THREE.Mesh | null {
+    let found: THREE.Mesh | null = null;
+    root.traverse((child) => {
+      if (!found && child instanceof THREE.Mesh) found = child;
+    });
+    return found;
+  }
+
+  private resizeNearFar(): void {
+    const radius = Math.max(this.boundingSphere.radius, 1e-6);
+    for (const camera of [this.perspCamera, this.orthoCamera]) {
+      camera.near = Math.max(radius / 1000, 1e-4);
+      camera.far = radius * 100;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  private resize(): void {
+    if (this.disposed) return;
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    if (width === 0 || height === 0) return;
+    this.renderer.setSize(width, height);
+    const aspect = width / height;
+    this.perspCamera.aspect = aspect;
+    this.perspCamera.updateProjectionMatrix();
+    const radius = Math.max(this.boundingSphere.radius, 1e-6);
+    this.orthoCamera.left = -radius * aspect * 1.4;
+    this.orthoCamera.right = radius * aspect * 1.4;
+    this.orthoCamera.top = radius * 1.4;
+    this.orthoCamera.bottom = -radius * 1.4;
+    this.orthoCamera.updateProjectionMatrix();
+  }
+
+  private animate = (): void => {
+    if (this.disposed) return;
+    this.animationId = requestAnimationFrame(this.animate);
+    this.controls.update();
+    this.renderer.render(this.scene, this.controls.object);
+  };
+}
