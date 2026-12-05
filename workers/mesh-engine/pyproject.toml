@@ -1,0 +1,15 @@
+[project]
+name = "meshinspect-mesh-engine"
+version = "0.1.0"
+description = "Analysis engine for MeshInspect: loads meshes with trimesh and runs the diagnostic analyzers."
+requires-python = ">=3.11"
+dependencies = [
+  "trimesh>=4.0,<5",
+  "numpy>=1.26",
+  "scipy>=1.11",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+]

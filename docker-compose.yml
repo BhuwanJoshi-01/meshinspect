@@ -1,5 +1,9 @@
 # MeshInspect local stack.
-# Phase 0 skeleton: PostgreSQL only. The api, engine and web services land in Phase 1.
+#
+# Default (make up): postgres only. The api and engine images build slower,
+# so they sit behind the "full" profile (make up-full). The web dev server
+# runs on the host with hot reload (make web-dev) and proxies /api to
+# localhost:8080.
 
 services:
   postgres:
@@ -9,14 +13,40 @@ services:
       POSTGRES_PASSWORD: meshinspect
       POSTGRES_DB: meshinspect
     ports:
-      - '54330:5432'
+      - "54330:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U meshinspect']
+      test: ["CMD-SHELL", "pg_isready -U meshinspect"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  api:
+    profiles: ["full"]
+    build: ./apps/api
+    environment:
+      MI_ADDR: ":8080"
+      MI_DATABASE_URL: postgres://meshinspect:meshinspect@postgres:5432/meshinspect?sslmode=disable
+      MI_DATA_DIR: /data
+    ports:
+      - "8080:8080"
+    volumes:
+      - api-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  engine:
+    profiles: ["full"]
+    build: ./workers/mesh-engine
+    environment:
+      MI_DATABASE_URL: postgres://meshinspect:meshinspect@postgres:5432/meshinspect?sslmode=disable
+      MI_DATA_DIR: /data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
+  api-data:
