@@ -78,6 +78,7 @@ export interface JobRecord {
 
 export interface AnalysisResponse {
   job_status: JobRecord['status'];
+  analysis_id?: string;
   engine_version?: string;
   stats?: MeshStats;
   issues?: MeshIssue[];
@@ -116,10 +117,15 @@ export function getMesh(meshId: string): Promise<MeshDetailResponse> {
   return request(`/meshes/${meshId}`);
 }
 
-export function uploadMesh(file: File, unit: Unit): Promise<{ mesh: MeshRecord; job: JobRecord }> {
+export function uploadMesh(
+  file: File,
+  unit: Unit,
+  projectId?: string,
+): Promise<{ mesh: MeshRecord; job: JobRecord }> {
   const form = new FormData();
   form.append('file', file);
   form.append('unit', unit);
+  if (projectId !== undefined) form.append('project_id', projectId);
   return request('/meshes', { method: 'POST', body: form });
 }
 
@@ -141,6 +147,105 @@ export function cancelJob(jobId: string): Promise<JobRecord> {
 
 export function getAnalysis(meshId: string): Promise<AnalysisResponse> {
   return request(`/meshes/${meshId}/analysis`);
+}
+
+// --- projects ---
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  is_default: boolean;
+  created_at: string;
+}
+
+export function listProjects(): Promise<{ projects: ProjectRecord[] }> {
+  return request('/projects');
+}
+
+export function createProject(name: string): Promise<ProjectRecord> {
+  return request('/projects', { method: 'POST', body: JSON.stringify({ name }) });
+}
+
+// --- history and reports ---
+
+export interface AnalysisSummary {
+  id: string;
+  job_id: string;
+  engine_version: string;
+  duration_ms: number;
+  issue_count: number;
+  finished_at: string;
+}
+
+export function listAnalyses(meshId: string): Promise<{ analyses: AnalysisSummary[] }> {
+  return request(`/meshes/${meshId}/analyses`);
+}
+
+export interface HtmlReportRecord {
+  id: string;
+  format: string;
+  created_at: string;
+  url: string;
+}
+
+export function createHtmlReport(analysisId: string): Promise<HtmlReportRecord> {
+  return request(`/analyses/${analysisId}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ format: 'html' }),
+  });
+}
+
+/**
+ * Downloads a report through the authenticated fetch layer and hands it to
+ * the browser as a file; a plain link cannot carry the auth header.
+ */
+export async function downloadReport(url: string, filename: string): Promise<void> {
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  });
+  if (!response.ok) throw new ApiError('Report download failed', response.status);
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(objectUrl);
+}
+
+// --- comparisons ---
+
+export interface ComparisonRecord {
+  id: string;
+  project_id: string;
+  mesh_a: string;
+  mesh_b: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  error?: string;
+  result?: ComparisonResult;
+  created_at: string;
+  finished_at?: string;
+}
+
+export interface ComparisonResult {
+  statsA: MeshStats;
+  statsB: MeshStats;
+  deviation: {
+    a_to_b: { samples: number; mean: number; max: number; p95: number };
+    b_to_a: { samples: number; mean: number; max: number; p95: number };
+  } | null;
+  notes: string[];
+}
+
+export function createComparison(meshA: string, meshB: string): Promise<ComparisonRecord> {
+  return request('/comparisons', {
+    method: 'POST',
+    body: JSON.stringify({ meshA, meshB }),
+  });
+}
+
+export function getComparison(comparisonId: string): Promise<ComparisonRecord> {
+  return request(`/comparisons/${comparisonId}`);
 }
 
 /**

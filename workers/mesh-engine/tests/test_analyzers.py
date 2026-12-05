@@ -181,6 +181,34 @@ def test_result_json_matches_shared_contract() -> None:
         assert issue_keys <= set(issue)
 
 
+def test_compare_reports_stats_and_deviation() -> None:
+    import trimesh as tm
+
+    from mesh_engine.analyzers import compare
+
+    a = tm.creation.box(extents=(1.0, 1.0, 1.0))
+    b = tm.creation.box(
+        extents=(1.0, 1.0, 1.0),
+        transform=tm.transformations.translation_matrix([0.1, 0.0, 0.0]),
+    )
+    result = compare.compare(a, b)
+    assert result["statsA"]["faceCount"] == 12
+    assert result["statsB"]["faceCount"] == 12
+    assert result["deviation"] is not None
+    # vertices of b sit 0.1 away from a's surface on one axis
+    assert result["deviation"]["b_to_a"]["max"] < 0.15
+    assert result["deviation"]["a_to_b"]["max"] < 0.15
+
+
+def test_compare_identical_meshes_have_zero_deviation() -> None:
+    from mesh_engine.analyzers import compare
+
+    a = trimesh.creation.box(extents=(1.0, 1.0, 1.0))
+    result = compare.compare(a, a)
+    assert result["deviation"]["a_to_b"]["max"] == 0.0
+    assert result["deviation"]["b_to_a"]["max"] == 0.0
+
+
 def test_triangle_limit_rejects_huge_mesh() -> None:
     import pytest
 

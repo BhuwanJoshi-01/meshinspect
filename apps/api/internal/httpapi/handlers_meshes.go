@@ -94,17 +94,31 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var projectID string
-	err = s.DB.QueryRowContext(r.Context(), `
-		SELECT id FROM projects WHERE owner_id = $1 AND is_default`, userID,
-	).Scan(&projectID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusInternalServerError, "no default project for this user")
+	projectID := strings.TrimSpace(r.FormValue("project_id"))
+	if projectID == "" {
+		err = s.DB.QueryRowContext(r.Context(), `
+			SELECT id FROM projects WHERE owner_id = $1 AND is_default`, userID,
+		).Scan(&projectID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusInternalServerError, "no default project for this user")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "could not resolve project")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "could not resolve project")
-		return
+	} else {
+		err = s.DB.QueryRowContext(r.Context(), `
+			SELECT id FROM projects WHERE id = $1 AND owner_id = $2`, projectID, userID,
+		).Scan(&projectID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusUnprocessableEntity, "project not found for this user")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "could not resolve project")
+			return
+		}
 	}
 
 	var mesh meshResponse
@@ -296,6 +310,7 @@ func (s *Server) handleGetAnalysis(w http.ResponseWriter, r *http.Request) {
 
 type analysisBody struct {
 	JobStatus     string          `json:"job_status"`
+	AnalysisID    string          `json:"analysis_id,omitempty"`
 	EngineVersion string          `json:"engine_version,omitempty"`
 	Stats         json.RawMessage `json:"stats,omitempty"`
 	Issues        json.RawMessage `json:"issues,omitempty"`
@@ -326,6 +341,7 @@ func (s *Server) loadAnalysisBody(r *http.Request, meshID string) (*analysisBody
 		return nil, err
 	}
 	if stored != nil {
+		body.AnalysisID = stored.ID
 		body.EngineVersion = stored.EngineVersion
 		body.Stats = stored.Stats
 		body.Issues = stored.Issues

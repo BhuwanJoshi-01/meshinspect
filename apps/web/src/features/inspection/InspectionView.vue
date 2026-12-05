@@ -2,6 +2,12 @@
 import type { MeshIssue } from '@meshinspect/shared-types';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import {
+  type AnalysisSummary,
+  createHtmlReport,
+  downloadReport,
+  listAnalyses,
+} from '../../services/api.ts';
 import { formatBytes, useMeshStore } from '../../stores/meshes.ts';
 import DiagnosticsPanel from '../diagnostics/DiagnosticsPanel.vue';
 import type { GeometryInfo, Projection, ViewMode } from '../mesh-viewer/MeshViewer.ts';
@@ -37,13 +43,17 @@ async function loadSource(): Promise<void> {
 
 onMounted(() => {
   void loadSource();
+  void loadHistory();
   // a direct link after a reload lands before the store has the mesh
   if (entry.value === undefined) void store.refresh();
 });
-// reload the bytes whenever the inspected mesh changes or arrives via refresh
+// reload the bytes and history whenever the inspected mesh changes
 watch(
   () => entry.value?.id,
-  () => void loadSource(),
+  () => {
+    void loadSource();
+    void loadHistory();
+  },
 );
 
 const componentTotal = ref(0);
@@ -76,6 +86,48 @@ function onIsolate(event: Event): void {
 function onCancelJob(): void {
   const jobId = entry.value?.job?.id;
   if (jobId !== undefined) void store.cancelJob(jobId);
+}
+
+const history = ref<AnalysisSummary[]>([]);
+const reportBusy = ref(false);
+
+async function loadHistory(): Promise<void> {
+  const current = entry.value;
+  if (current === undefined) return;
+  try {
+    const { analyses } = await listAnalyses(current.id);
+    history.value = analyses;
+  } catch {
+    history.value = [];
+  }
+}
+
+const latestAnalysisId = computed(() => entry.value?.analysis?.analysis_id ?? '');
+
+async function onDownloadJson(): Promise<void> {
+  const current = entry.value;
+  if (current === undefined || latestAnalysisId.value === '' || reportBusy.value) return;
+  reportBusy.value = true;
+  try {
+    await downloadReport(
+      `/api/v1/analyses/${latestAnalysisId.value}/report.json`,
+      `${current.name}-analysis.json`,
+    );
+  } finally {
+    reportBusy.value = false;
+  }
+}
+
+async function onDownloadHtml(): Promise<void> {
+  const current = entry.value;
+  if (current === undefined || latestAnalysisId.value === '' || reportBusy.value) return;
+  reportBusy.value = true;
+  try {
+    const record = await createHtmlReport(latestAnalysisId.value);
+    await downloadReport(record.url, `${current.name}-report.html`);
+  } finally {
+    reportBusy.value = false;
+  }
 }
 
 const sizeRows = computed(() => {
@@ -304,6 +356,41 @@ function statusText(): string {
             <dt class="text-ink-muted">Units</dt>
             <dd class="text-right">{{ entry.unit }}</dd>
           </dl>
+        </section>
+
+        <section v-if="latestAnalysisId !== ''">
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Reports</h2>
+          <div class="mt-2 flex gap-2">
+            <button
+              class="rounded border border-surface-border px-2 py-1 text-xs hover:border-accent hover:text-accent disabled:opacity-50"
+              :disabled="reportBusy"
+              @click="onDownloadJson"
+            >
+              JSON report
+            </button>
+            <button
+              class="rounded border border-surface-border px-2 py-1 text-xs hover:border-accent hover:text-accent disabled:opacity-50"
+              :disabled="reportBusy"
+              @click="onDownloadHtml"
+            >
+              HTML report
+            </button>
+          </div>
+        </section>
+
+        <section v-if="history.length > 0">
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            Inspection history
+          </h2>
+          <ul class="mt-2 flex flex-col gap-1">
+            <li v-for="item in history" :key="item.id" class="flex justify-between gap-2 text-xs">
+              <span class="text-ink-muted">{{ new Date(item.finished_at).toLocaleString() }}</span>
+              <span class="font-mono">
+                {{ item.issue_count >= 0 ? `${item.issue_count} issues` : 'issues n/a' }} ·
+                {{ item.duration_ms }} ms
+              </span>
+            </li>
+          </ul>
         </section>
       </aside>
     </div>

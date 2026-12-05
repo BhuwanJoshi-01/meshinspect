@@ -17,21 +17,25 @@ import signal
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import psycopg
 import trimesh
 
 from mesh_engine import __version__
-from mesh_engine.analyzers import complexity, geometry, normals, topology
+from mesh_engine.analyzers import compare, complexity, geometry, normals, topology
 from mesh_engine.models import AnalysisResult
 from mesh_engine.queue import (
+    claim_comparison,
     claim_job,
     is_cancelled,
     load_mesh,
+    mark_comparison_failed,
     mark_failed,
     mark_succeeded,
     store_analysis,
+    store_comparison,
 )
 
 DEFAULT_POLL_SECONDS = 2.0
@@ -80,6 +84,19 @@ def analyze_mesh(
     )
 
 
+def _safe_mark(
+    conn: psycopg.Connection,
+    mark: Callable[[psycopg.Connection, str, str], None],
+    row_id: str,
+    message: str,
+) -> None:
+    """Mark a row failed without letting a broken mark kill the worker."""
+    try:
+        mark(conn, row_id, message)
+    except Exception:  # noqa: BLE001 - logging the failure is all we can do
+        traceback.print_exc()
+
+
 def process_job(conn: psycopg.Connection, worker_id: str) -> str | None:
     """Claim one job (if any) and run it to completion. Returns the job id."""
     job = claim_job(conn, worker_id)
@@ -110,19 +127,54 @@ def process_job(conn: psycopg.Connection, worker_id: str) -> str | None:
         store_analysis(conn, job.job_id, job.mesh_id, __version__, result.to_dict())
         mark_succeeded(conn, job.job_id)
     except JobTimeout as exc:
-        mark_failed(conn, job.job_id, str(exc))
+        _safe_mark(conn, mark_failed, job.job_id, str(exc))
     except Exception as exc:  # noqa: BLE001 - the worker must survive bad meshes
         traceback.print_exc()
-        mark_failed(conn, job.job_id, f"{type(exc).__name__}: {exc}")
+        _safe_mark(conn, mark_failed, job.job_id, f"{type(exc).__name__}: {exc}")
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
     return job.job_id
 
 
+def process_comparison(conn: psycopg.Connection, worker_id: str) -> str | None:
+    """Claim one comparison (if any) and run it. Returns its id."""
+    comp = claim_comparison(conn, worker_id)
+    if comp is None:
+        return None
+
+    timeout = float(os.environ.get("MI_JOB_TIMEOUT_SECONDS", DEFAULT_JOB_TIMEOUT_SECONDS))
+    try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
+        mesh_a_row = load_mesh(conn, comp.mesh_a)
+        mesh_b_row = load_mesh(conn, comp.mesh_b)
+        if mesh_a_row is None or mesh_b_row is None:
+            mark_comparison_failed(conn, comp.comparison_id, "mesh row disappeared")
+            return comp.comparison_id
+
+        max_triangles = int(os.environ.get("MI_MAX_TRIANGLES", DEFAULT_MAX_TRIANGLES))
+        mesh_a = trimesh.load(mesh_a_row.storage_path, force="mesh")
+        mesh_b = trimesh.load(mesh_b_row.storage_path, force="mesh")
+        if mesh_a is None or mesh_b is None:
+            mark_comparison_failed(conn, comp.comparison_id, "mesh file unreadable")
+            return comp.comparison_id
+
+        result = compare.compare(mesh_a, mesh_b)
+        store_comparison(conn, comp.comparison_id, result)
+    except JobTimeout as exc:
+        _safe_mark(conn, mark_comparison_failed, comp.comparison_id, str(exc))
+    except Exception as exc:  # noqa: BLE001 - the worker must survive bad meshes
+        traceback.print_exc()
+        _safe_mark(conn, mark_comparison_failed, comp.comparison_id, f"{type(exc).__name__}: {exc}")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    return comp.comparison_id
+
+
 def run_loop(conn: psycopg.Connection, worker_id: str, poll: float) -> None:
     while True:
         job_id = process_job(conn, worker_id)
-        if job_id is None:
+        comparison_id = process_comparison(conn, worker_id)
+        if job_id is None and comparison_id is None:
             time.sleep(poll)
 
 
@@ -162,7 +214,9 @@ def main() -> int:
     with psycopg.connect(dsn) as conn:
         if args.once:
             job_id = process_job(conn, worker_id)
-            print("processed" if job_id else "queue empty")
+            comparison_id = process_comparison(conn, worker_id)
+            processed = job_id is not None or comparison_id is not None
+            print("processed" if processed else "queue empty")
             return 0
         run_loop(conn, worker_id, poll)
     return 0

@@ -5,6 +5,17 @@ Versions follow [semver.org](https://semver.org/). Dates are `YYYY-MM-DD`.
 
 ## Unreleased
 
+- Projects: create, rename and delete non-default projects; uploads choose
+  their project, and the workspace shows and manages the list.
+- Inspection history: every stored analysis of a mesh is listed with its
+  timestamp, issue count and duration.
+- Reports: a canonical JSON report (the shared-types envelope with mesh
+  metadata) and a self-contained HTML report, both download-linked from the
+  inspector and stored under `data/reports` when generated.
+- Version comparison: two meshes in one project with one declared unit are
+  compared by statistics diff plus sampled vertex deviation in both
+  directions, queued like analyses and run by the same worker.
+
 - Geometry and normals analyzers: degenerate zero-area faces, duplicate
   vertices (OBJ/PLY only - STL stores per-facet vertices by design),
   duplicate faces, and inconsistent winding moved into its own normals

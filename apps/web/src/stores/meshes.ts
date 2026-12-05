@@ -4,11 +4,14 @@ import { ref } from 'vue';
 import {
   type AnalysisResponse,
   cancelJob as apiCancelJob,
+  createProject,
   fetchMeshBytes,
   getAnalysis,
   type JobRecord,
   listMeshes,
+  listProjects,
   type MeshRecord,
+  type ProjectRecord,
   subscribeJobEvents,
   uploadMesh,
 } from '../services/api.ts';
@@ -69,9 +72,30 @@ function entryFrom(record: MeshRecord, file: File | null): MeshEntry {
  */
 export const useMeshStore = defineStore('meshes', () => {
   const meshes = ref<MeshEntry[]>([]);
+  const projects = ref<ProjectRecord[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
   const unsubscribers = new Map<string, () => void>();
+
+  async function refreshProjects(): Promise<void> {
+    try {
+      const { projects: records } = await listProjects();
+      projects.value = records;
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function addProject(name: string): Promise<ProjectRecord | null> {
+    try {
+      const project = await createProject(name);
+      projects.value = [...projects.value, project];
+      return project;
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+      return null;
+    }
+  }
 
   async function refresh(): Promise<void> {
     loading.value = true;
@@ -136,14 +160,14 @@ export const useMeshStore = defineStore('meshes', () => {
     return status === 'succeeded' || status === 'failed' || status === 'cancelled';
   }
 
-  async function upload(file: File, unit: Unit): Promise<MeshEntry | null> {
+  async function upload(file: File, unit: Unit, projectId?: string): Promise<MeshEntry | null> {
     const format = formatOf(file.name);
     if (!format) {
       error.value = `"${file.name}" is not an STL, OBJ or PLY file.`;
       return null;
     }
     try {
-      const { mesh, job } = await uploadMesh(file, unit);
+      const { mesh, job } = await uploadMesh(file, unit, projectId);
       meshes.value.unshift(entryFrom(mesh, file));
       // unshift stores a reactive proxy; watch through that, not the raw object
       const entry = meshes.value.find((m) => m.id === mesh.id);
@@ -178,5 +202,17 @@ export const useMeshStore = defineStore('meshes', () => {
     }
   }
 
-  return { meshes, loading, error, refresh, upload, loadBytes, get, cancelJob };
+  return {
+    meshes,
+    projects,
+    loading,
+    error,
+    refresh,
+    refreshProjects,
+    addProject,
+    upload,
+    loadBytes,
+    get,
+    cancelJob,
+  };
 });
