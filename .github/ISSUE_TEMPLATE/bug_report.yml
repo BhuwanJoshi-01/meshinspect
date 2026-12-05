@@ -1,0 +1,40 @@
+name: Bug report
+description: Report something that is wrong with MeshInspect.
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a problem. Include as much detail as you can.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: mesh
+    attributes:
+      label: Mesh involved
+      description: >
+        Format, size and triangle count, and whether it came from an exporter
+        or a scanner. Attach the file if you can share it.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser or Docker setup, and the commit or tag you ran.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues first.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true

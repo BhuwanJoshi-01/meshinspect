@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a diagnostic, workflow or improvement.
+title: "[enhancement] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: MeshInspect aims to stay honest and focused. Describe the problem you hit, not just the feature you want.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What were you trying to do, and what stopped you or made it painful?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: What would you like MeshInspect to do differently?
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues first.
+          required: true

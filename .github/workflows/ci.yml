@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api (go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - name: vet
+        working-directory: apps/api
+        run: go vet ./...
+      - name: test
+        working-directory: apps/api
+        run: go test -p 2 ./...
+      - name: build
+        working-directory: apps/api
+        run: go build -p 2 ./...
+
+  web:
+    name: web (vue)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # version comes from the packageManager field in package.json
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: install
+        run: pnpm install --frozen-lockfile
+      - name: check
+        run: pnpm check
+      - name: unit tests
+        run: pnpm --filter @meshinspect/web test
+      - name: build
+        run: pnpm --filter @meshinspect/web build
+
+  engine:
+    name: engine (python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: install dependencies
+        run: |
+          pip install uv
+          uv pip install --system -r workers/mesh-engine/pyproject.toml pytest
+      - name: test
+        working-directory: workers/mesh-engine
+        run: pytest -q
+
+  secrets:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  ci-ok:
+    # The single required check: green only when every job above succeeded.
+    if: always()
+    needs: [api, web, engine, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - name: verify all jobs
+        run: |
+          results="${{ needs.api.result }} ${{ needs.web.result }} ${{ needs.engine.result }} ${{ needs.secrets.result }}"
+          for result in $results; do
+            if [ "$result" != "success" ]; then
+              echo "a job did not succeed: $result"
+              exit 1
+            fi
+          done
+          echo "all checks green"
