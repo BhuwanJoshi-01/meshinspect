@@ -1,7 +1,7 @@
 # MeshInspect development shortcuts.
 # This machine may have limited RAM: targets run one heavy job at a time.
 
-.PHONY: up up-full down rebuild logs api-dev web-dev engine-test api-test web-check web-test check test lint clean
+.PHONY: up up-full down rebuild logs api-dev web-dev engine-test api-test web-check web-test e2e check test lint clean
 
 up: ## start postgres (the default compose profile)
 	docker compose up -d
@@ -35,6 +35,9 @@ web-check: ## lint, format-check and typecheck the web app
 
 web-test: ## run the frontend unit tests
 	pnpm test
+
+e2e: ## run the browser smoke test (needs make up + api-dev + worker + web-dev)
+	pnpm --filter @meshinspect/web e2e
 
 check: api-test engine-test web-check ## run every check locally
 

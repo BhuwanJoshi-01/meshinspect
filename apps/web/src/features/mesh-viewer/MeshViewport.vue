@@ -4,7 +4,7 @@ import type { MeshFormat } from '../../stores/meshes.ts';
 import { type GeometryInfo, MeshViewer, type Projection, type ViewMode } from './MeshViewer.ts';
 
 const props = defineProps<{
-  file: File;
+  buffer: ArrayBuffer | null;
   format: MeshFormat;
   mode: ViewMode;
   projection: Projection;
@@ -21,6 +21,17 @@ const emit = defineEmits<{
 const container = ref<HTMLElement | null>(null);
 let viewer: MeshViewer | null = null;
 
+function load(): void {
+  if (!container.value || props.buffer === null) return;
+  try {
+    if (!viewer) viewer = new MeshViewer(container.value);
+    const info = viewer.load(props.buffer, props.format);
+    emit('loaded', info);
+  } catch (err) {
+    emit('error', err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** Lets the parent frame the whole model (toolbar "reset camera"). */
 function resetCamera(): void {
   viewer?.fitCamera();
@@ -28,25 +39,13 @@ function resetCamera(): void {
 
 defineExpose({ resetCamera });
 
-async function load(): Promise<void> {
-  if (!container.value) return;
-  try {
-    if (!viewer) viewer = new MeshViewer(container.value);
-    const buffer = await props.file.arrayBuffer();
-    const info = viewer.load(buffer, props.format);
-    emit('loaded', info);
-  } catch (err) {
-    emit('error', err instanceof Error ? err.message : String(err));
-  }
-}
-
 onMounted(load);
 onBeforeUnmount(() => {
   viewer?.dispose();
   viewer = null;
 });
 
-watch(() => props.file, load);
+watch(() => props.buffer, load);
 watch(
   () => props.mode,
   (mode) => viewer?.setMode(mode),

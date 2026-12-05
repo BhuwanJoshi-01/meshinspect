@@ -28,6 +28,13 @@ type Config struct {
 	// MaxTriangles is the triangle count the analysis engine accepts
 	// before it refuses a mesh as too complex.
 	MaxTriangles int
+
+	// JWTSecret signs session tokens. A dev default is allowed so local
+	// runs work, but main.go warns loudly when it is used.
+	JWTSecret string
+
+	// MigrationsDir holds the goose SQL migrations applied at startup.
+	MigrationsDir string
 }
 
 // Load reads the configuration from environment variables.
@@ -38,8 +45,17 @@ func Load() Config {
 		DataDir:        envOr("MI_DATA_DIR", "./data"),
 		MaxUploadBytes: envInt64Or("MI_MAX_UPLOAD_BYTES", 100*1024*1024),
 		MaxTriangles:   envIntOr("MI_MAX_TRIANGLES", 5_000_000),
+		JWTSecret:      envOr("MI_JWT_SECRET", devJWTSecret),
+		MigrationsDir:  envOr("MI_MIGRATIONS_DIR", "../../migrations"),
 	}
 }
+
+// devJWTSecret only exists so `go run` works out of the box; main.go warns
+// when it is in use.
+const devJWTSecret = "meshinspect-development-secret-change-me"
+
+// IsDevJWTSecret reports whether the given secret is the built-in default.
+func IsDevJWTSecret(secret string) bool { return secret == devJWTSecret }
 
 func envOr(key, fallback string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {

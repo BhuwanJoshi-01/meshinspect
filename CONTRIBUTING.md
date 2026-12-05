@@ -22,17 +22,17 @@ uv venv .venv && uv pip install -r pyproject.toml pytest   # or any venv + pip
 
 ## Everyday commands
 
-| command            | what it does                                          |
-| ------------------ | ----------------------------------------------------- |
-| `make up`          | start postgres (the default compose profile)          |
-| `make up-full`     | also build and run the api and engine containers      |
-| `make api-dev`     | run the api on the host against `make up` postgres    |
-| `make web-dev`     | frontend dev server with hot reload                   |
-| `make down`        | stop all containers, keeping data                     |
-| `make check`       | lint, typecheck and vet everything                    |
-| `make test`        | run every test suite                                  |
-| `make engine-test` | python analysis engine tests only                     |
-| `make api-test`    | go api tests only                                     |
+| command            | what it does                                       |
+| ------------------ | -------------------------------------------------- |
+| `make up`          | start postgres (the default compose profile)       |
+| `make up-full`     | also build and run the api and engine containers   |
+| `make api-dev`     | run the api on the host against `make up` postgres |
+| `make web-dev`     | frontend dev server with hot reload                |
+| `make down`        | stop all containers, keeping data                  |
+| `make check`       | lint, typecheck and vet everything                 |
+| `make test`        | run every test suite                               |
+| `make engine-test` | python analysis engine tests only                  |
+| `make api-test`    | go api tests only                                  |
 
 ## Repository layout
 

@@ -1,38 +1,129 @@
 """MeshInspect analysis engine entry point.
 
-Milestone 1 ships the skeleton: a self-check that proves the pinned
-dependencies load and a stub of the worker loop. Milestone 2 replaces the
-stub with the real Postgres claim loop (UPDATE ... FOR UPDATE SKIP LOCKED).
+Modes:
+  python main.py           run the worker loop (claim jobs until killed)
+  python main.py --once    claim and process at most one job, then exit
+  python main.py --check   dependency self-check only
 
-Run the self-check with:
-
-    .venv/bin/python main.py
+The worker claims queued jobs from postgres with FOR UPDATE SKIP LOCKED,
+loads each mesh with trimesh, runs the analyzers and stores the result.
 """
 
 from __future__ import annotations
 
+import argparse
+import os
 import sys
+import time
+import traceback
+from datetime import UTC, datetime
+
+import psycopg
+import trimesh
+
+from mesh_engine import __version__
+from mesh_engine.analyzers import complexity, topology
+from mesh_engine.models import AnalysisResult
+from mesh_engine.queue import (
+    claim_job,
+    load_mesh,
+    mark_failed,
+    mark_succeeded,
+    store_analysis,
+)
+
+DEFAULT_POLL_SECONDS = 2.0
+DEFAULT_MAX_TRIANGLES = 5_000_000
+
+
+def analyze_mesh(mesh: trimesh.Trimesh, max_triangles: int) -> AnalysisResult:
+    """Run every M2 analyzer over a mesh and package the result."""
+    if len(mesh.faces) > max_triangles:
+        raise ValueError(
+            f"mesh has {len(mesh.faces):,} faces, above the {max_triangles:,} triangle limit"
+        )
+    started = time.monotonic()
+    issues = topology.analyze(mesh) + complexity.analyze(mesh)
+    stats = complexity.build_stats(mesh)
+    return AnalysisResult(
+        engine_version=__version__,
+        stats=stats,
+        issues=issues,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        finished_at=datetime.now(UTC).isoformat(),
+    )
+
+
+def process_job(conn: psycopg.Connection, worker_id: str) -> str | None:
+    """Claim one job (if any) and run it to completion. Returns the job id."""
+    job = claim_job(conn, worker_id)
+    if job is None:
+        return None
+
+    try:
+        mesh_row = load_mesh(conn, job.mesh_id)
+        if mesh_row is None:
+            mark_failed(conn, job.job_id, "mesh row disappeared before the worker could load it")
+            return job.job_id
+
+        max_triangles = int(os.environ.get("MI_MAX_TRIANGLES", DEFAULT_MAX_TRIANGLES))
+        mesh = trimesh.load(mesh_row.storage_path, force="mesh")
+        if mesh is None or len(mesh.faces) == 0:
+            mark_failed(conn, job.job_id, "file contains no faces")
+            return job.job_id
+
+        result = analyze_mesh(mesh, max_triangles)
+        store_analysis(conn, job.job_id, job.mesh_id, __version__, result.to_dict())
+        mark_succeeded(conn, job.job_id)
+    except Exception as exc:  # noqa: BLE001 - the worker must survive bad meshes
+        traceback.print_exc()
+        mark_failed(conn, job.job_id, f"{type(exc).__name__}: {exc}")
+    return job.job_id
+
+
+def run_loop(conn: psycopg.Connection, worker_id: str, poll: float) -> None:
+    while True:
+        job_id = process_job(conn, worker_id)
+        if job_id is None:
+            time.sleep(poll)
 
 
 def self_check() -> int:
-    """Import the analysis dependencies and print what the engine found."""
     import numpy
-    import trimesh
 
     print(f"python  {sys.version.split()[0]}")
     print(f"numpy   {numpy.__version__}")
     print(f"trimesh {trimesh.__version__}")
 
-    # A closed cube exercises the core trimesh paths the analyzers rely on.
     cube = trimesh.creation.box(extents=(1.0, 1.0, 1.0))
-    print(f"check   box is_watertight={cube.is_watertight} body_count={cube.body_count}")
+    issues = topology.analyze(cube)
+    print(f"check   box is_watertight={cube.is_watertight} body_count={cube.body_count} issues={len(issues)}")
     return 0
 
 
 def main() -> int:
-    self_check()
-    # Milestone 2: claim queued analysis jobs and run the analyzers here.
-    print("worker loop: not implemented yet (milestone 2)")
+    parser = argparse.ArgumentParser(description="MeshInspect analysis engine worker")
+    parser.add_argument("--once", action="store_true", help="process at most one job, then exit")
+    parser.add_argument("--check", action="store_true", help="run the dependency self-check only")
+    args = parser.parse_args()
+
+    if args.check:
+        return self_check()
+
+    dsn = os.environ.get("MI_DATABASE_URL")
+    if not dsn:
+        print("MI_DATABASE_URL is not set; nothing to do", file=sys.stderr)
+        return 2
+
+    worker_id = os.environ.get("MI_WORKER_ID", f"worker-{os.getpid()}")
+    poll = float(os.environ.get("MI_POLL_SECONDS", DEFAULT_POLL_SECONDS))
+
+    with psycopg.connect(dsn) as conn:
+        if args.once:
+            job_id = process_job(conn, worker_id)
+            print("processed" if job_id else "queue empty")
+            return 0
+        run_loop(conn, worker_id, poll)
     return 0
 
 
