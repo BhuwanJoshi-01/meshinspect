@@ -1,12 +1,21 @@
 import type { Unit } from '@meshinspect/shared-types';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import {
+  type AnalysisResponse,
+  fetchMeshBytes,
+  getAnalysis,
+  type JobRecord,
+  listMeshes,
+  type MeshRecord,
+  subscribeJobEvents,
+  uploadMesh,
+} from '../services/api.ts';
 
 export type MeshFormat = 'stl' | 'obj' | 'ply';
 
-export interface UploadedMesh {
+export interface MeshEntry {
   id: string;
-  file: File;
   name: string;
   format: MeshFormat;
   /**
@@ -16,6 +25,11 @@ export interface UploadedMesh {
   unit: Unit;
   sizeBytes: number;
   addedAt: string;
+  /** Local copy kept for this session so the viewer renders instantly. */
+  file: File | null;
+  job: JobRecord | null;
+  analysis: AnalysisResponse | null;
+  loadError: string | null;
 }
 
 const FORMATS: ReadonlySet<string> = new Set(['stl', 'obj', 'ply']);
@@ -32,39 +46,127 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function entryFrom(record: MeshRecord, file: File | null): MeshEntry {
+  return {
+    id: record.id,
+    name: record.filename,
+    format: record.format,
+    unit: record.unit,
+    sizeBytes: record.size_bytes,
+    addedAt: record.created_at,
+    file,
+    job: null,
+    analysis: null,
+    loadError: null,
+  };
+}
+
 /**
- * M1 keeps uploaded meshes in memory for the session. Phase 2 persists them
- * through the API (projects, uploads, jobs) and this store becomes a cache.
+ * The server is the source of truth for meshes; this store caches the list,
+ * the job state and the analysis results, and keeps the uploaded File around
+ * for the session so the viewer does not re-download bytes.
  */
 export const useMeshStore = defineStore('meshes', () => {
-  const meshes = ref<UploadedMesh[]>([]);
+  const meshes = ref<MeshEntry[]>([]);
+  const loading = ref(false);
+  const error = ref<string | null>(null);
+  const unsubscribers = new Map<string, () => void>();
 
-  function add(file: File, unit: Unit): { mesh: UploadedMesh } | { error: string } {
+  async function refresh(): Promise<void> {
+    loading.value = true;
+    error.value = null;
+    try {
+      const { meshes: records } = await listMeshes();
+      const previous = new Map(meshes.value.map((entry) => [entry.id, entry]));
+      meshes.value = records.map((record) => {
+        const cached = previous.get(record.id);
+        return entryFrom(record, cached?.file ?? null);
+      });
+      for (const entry of meshes.value) {
+        if (entry.job !== null && isTerminal(entry.job.status)) {
+          if (entry.analysis === null) void loadAnalysis(entry);
+        } else {
+          watchJob(entry);
+        }
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  /**
+   * Follows a job to completion and stores the analysis when it succeeds.
+   * Active jobs get an event subscription; terminal ones are left alone.
+   */
+  function watchJob(entry: MeshEntry): void {
+    if (entry.job === null) return;
+    if (isTerminal(entry.job.status)) return;
+    if (unsubscribers.has(entry.id)) return;
+
+    if (entry.job.status !== 'queued' && entry.job.status !== 'running') return;
+    const unsubscribe = subscribeJobEvents(
+      entry.job.id,
+      (job) => {
+        entry.job = job;
+        if (isTerminal(job.status)) {
+          unsubscribe();
+          unsubscribers.delete(entry.id);
+          void loadAnalysis(entry);
+        }
+      },
+      (message) => {
+        entry.loadError = message;
+      },
+    );
+    unsubscribers.set(entry.id, unsubscribe);
+  }
+
+  async function loadAnalysis(entry: MeshEntry): Promise<void> {
+    try {
+      entry.analysis = await getAnalysis(entry.id);
+    } catch {
+      // the polling loop will retry on the next refresh
+    }
+  }
+
+  function isTerminal(status: JobRecord['status']): boolean {
+    return status === 'succeeded' || status === 'failed' || status === 'cancelled';
+  }
+
+  async function upload(file: File, unit: Unit): Promise<MeshEntry | null> {
     const format = formatOf(file.name);
     if (!format) {
-      return { error: `"${file.name}" is not an STL, OBJ or PLY file.` };
+      error.value = `"${file.name}" is not an STL, OBJ or PLY file.`;
+      return null;
     }
-    const mesh: UploadedMesh = {
-      id: crypto.randomUUID(),
-      file,
-      name: file.name,
-      format,
-      unit,
-      sizeBytes: file.size,
-      addedAt: new Date().toISOString(),
-    };
-    meshes.value.push(mesh);
-    return { mesh };
+    try {
+      const { mesh, job } = await uploadMesh(file, unit);
+      meshes.value.unshift(entryFrom(mesh, file));
+      // unshift stores a reactive proxy; watch through that, not the raw object
+      const entry = meshes.value.find((m) => m.id === mesh.id);
+      if (!entry) return null;
+      entry.job = job;
+      watchJob(entry);
+      return entry;
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+      return null;
+    }
   }
 
-  function remove(id: string): void {
-    const index = meshes.value.findIndex((m) => m.id === id);
-    if (index >= 0) meshes.value.splice(index, 1);
+  /** Returns the bytes for a mesh, downloading them once per session. */
+  async function loadBytes(entry: MeshEntry): Promise<ArrayBuffer> {
+    if (entry.file !== null) return entry.file.arrayBuffer();
+    const buffer = await fetchMeshBytes(entry.id);
+    entry.file = new File([buffer], entry.name, { type: 'application/octet-stream' });
+    return buffer;
   }
 
-  function get(id: string | undefined): UploadedMesh | undefined {
-    return meshes.value.find((m) => m.id === id);
+  function get(id: string | undefined): MeshEntry | undefined {
+    return meshes.value.find((mesh) => mesh.id === id);
   }
 
-  return { meshes, add, remove, get };
+  return { meshes, loading, error, refresh, upload, loadBytes, get };
 });

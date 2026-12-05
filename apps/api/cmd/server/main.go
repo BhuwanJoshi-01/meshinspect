@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BhuwanJoshi-01/meshinspect/apps/api/internal/config"
+	"github.com/BhuwanJoshi-01/meshinspect/apps/api/internal/db"
 	"github.com/BhuwanJoshi-01/meshinspect/apps/api/internal/httpapi"
 )
 
@@ -20,9 +21,22 @@ func main() {
 	cfg := config.Load()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
+	if config.IsDevJWTSecret(cfg.JWTSecret) {
+		logger.Warn("using the built-in development JWT secret; set MI_JWT_SECRET for anything real")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	dbConn, err := db.Open(ctx, cfg.DatabaseURL, cfg.MigrationsDir)
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
+	defer dbConn.Close()
+	logger.Info("database ready and migrated", "dir", cfg.MigrationsDir)
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.NewRouter(),
+		Handler:           httpapi.NewServer(dbConn, cfg, []byte(cfg.JWTSecret)).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -44,7 +58,7 @@ func main() {
 		logger.Info("shutdown signal received", "signal", sig.String())
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)

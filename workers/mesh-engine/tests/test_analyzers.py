@@ -1,0 +1,146 @@
+"""Analyzer tests against synthetic meshes with known properties."""
+
+import numpy as np
+import trimesh
+
+from main import analyze_mesh
+from mesh_engine.analyzers import complexity, topology
+from mesh_engine.models import AnalysisResult
+
+CUBE_VERTICES = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
+    ]
+)
+# Twelve outward-wound triangles; the last two form the +Z face.
+CUBE_FACES = np.array(
+    [
+        [0, 2, 1], [0, 3, 2],
+        [1, 6, 5], [1, 2, 6],
+        [0, 4, 7], [0, 7, 3],
+        [2, 7, 6], [2, 3, 7],
+        [0, 1, 5], [0, 5, 4],
+        [4, 5, 6], [4, 6, 7],
+    ]
+)
+
+
+def closed_cube() -> trimesh.Trimesh:
+    return trimesh.Trimesh(vertices=CUBE_VERTICES, faces=CUBE_FACES, process=False)
+
+
+def open_box() -> trimesh.Trimesh:
+    # Top face removed: an open mesh with a four-edge rim.
+    return trimesh.Trimesh(vertices=CUBE_VERTICES, faces=CUBE_FACES[:10], process=False)
+
+
+def two_cubes() -> trimesh.Trimesh:
+    shifted = CUBE_VERTICES + np.array([3.0, 0.0, 0.0])
+    return trimesh.Trimesh(
+        vertices=np.vstack([CUBE_VERTICES, shifted]),
+        faces=np.vstack([CUBE_FACES, CUBE_FACES + len(CUBE_VERTICES)]),
+        process=False,
+    )
+
+
+def test_closed_cube_is_clean() -> None:
+    mesh = closed_cube()
+    issues = topology.analyze(mesh) + complexity.analyze(mesh)
+    assert issues == []
+    stats = complexity.build_stats(mesh)
+    assert stats.is_watertight
+    assert stats.is_winding_consistent
+    assert stats.component_count == 1
+    assert stats.volume is not None
+    assert abs(stats.volume - 1.0) < 1e-9
+    assert abs(stats.surface_area - 6.0) < 1e-9
+
+
+def test_open_box_reports_boundary_edges() -> None:
+    issues = topology.analyze(open_box())
+    codes = [issue.code for issue in issues]
+    assert "topology.open-boundaries" in codes
+    boundary = next(issue for issue in issues if issue.code == "topology.open-boundaries")
+    assert boundary.count == 4
+    assert boundary.region == "exact"
+    assert len(boundary.affected_edge_vertex_pairs) == 4
+
+
+def test_two_cubes_report_multiple_bodies() -> None:
+    issues = topology.analyze(two_cubes())
+    codes = [issue.code for issue in issues]
+    assert "topology.multiple-bodies" in codes
+    stats = complexity.build_stats(two_cubes())
+    assert stats.component_count == 2
+    assert stats.component_face_counts == [12, 12]
+
+
+def test_flipped_face_reports_inconsistent_winding() -> None:
+    mesh = closed_cube()
+    faces = mesh.faces.copy()
+    faces[0] = [faces[0][1], faces[0][0], faces[0][2]]  # reverse one triangle
+    mesh.faces = faces
+    assert not mesh.is_winding_consistent
+    issues = topology.analyze(mesh)
+    codes = [issue.code for issue in issues]
+    assert "topology.inconsistent-winding" in codes
+    winding = next(issue for issue in issues if issue.code == "topology.inconsistent-winding")
+    assert winding.count > 0
+    assert winding.affected_face_indices
+
+
+def test_non_manifold_edge_detected() -> None:
+    # Four triangles fanned around one shared edge (0,1): that edge carries
+    # four faces, which is more than a manifold surface allows.
+    vertices = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.5, 1.0, 0.0],
+            [0.5, 0.0, 1.0],
+            [0.5, -1.0, 0.0],
+            [0.5, 0.0, -1.0],
+        ]
+    )
+    faces = np.array([[0, 1, 2], [0, 1, 3], [0, 1, 4], [0, 1, 5]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    issues = topology.analyze(mesh)
+    non_manifold = next(
+        (issue for issue in issues if issue.code == "topology.non-manifold-edges"), None
+    )
+    assert non_manifold is not None
+    assert non_manifold.count == 1
+    assert non_manifold.affected_edge_vertex_pairs == [(0, 1)]
+
+
+def test_result_json_matches_shared_contract() -> None:
+    result = analyze_mesh(closed_cube(), max_triangles=1_000_000)
+    assert isinstance(result, AnalysisResult)
+    payload = result.to_dict()
+    assert payload["engineVersion"]
+    assert payload["durationMs"] >= 0
+    stats = payload["stats"]
+    for key in (
+        "vertexCount", "faceCount", "edgeCount", "boundingBox", "surfaceArea",
+        "volume", "isWatertight", "isWindingConsistent", "componentCount",
+        "componentFaceCounts",
+    ):
+        assert key in stats, f"stats missing {key}"
+    assert set(stats["boundingBox"]) == {"min", "max", "size"}
+    issue_keys = {"id", "code", "category", "severity", "title", "description", "region", "count"}
+    for issue in payload["issues"]:
+        assert issue_keys <= set(issue)
+
+
+def test_triangle_limit_rejects_huge_mesh() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="triangle limit"):
+        analyze_mesh(closed_cube(), max_triangles=3)
