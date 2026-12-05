@@ -1,0 +1,58 @@
+# MeshInspect
+
+[![ci](https://github.com/BhuwanJoshi-01/meshinspect/actions/workflows/ci.yml/badge.svg)](https://github.com/BhuwanJoshi-01/meshinspect/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+**Upload a mesh. See what is wrong with it. Click a problem and the viewer shows you exactly where.**
+
+MeshInspect is an open-source 3D mesh inspection and diagnostics platform. Upload STL, OBJ or PLY models, inspect them in an interactive 3D viewer, and run automated geometry diagnostics that find holes, non-manifold edges, flipped normals, degenerate faces and more. Every finding is linked to the actual geometry: click an issue and the viewer highlights the affected region and focuses the camera on it.
+
+> **Status: pre-release.** The project is under active development and nothing here is a stable release yet. The sections below describe what the application is built to do; each milestone tag on this repository marks what works today.
+
+## What it does
+
+- **Imports meshes.** Drag and drop STL, OBJ or PLY files. MeshInspect never guesses physical units - you say whether the model is millimetres, centimetres, metres or inches.
+- **Shows you the model.** A full 3D viewport with orbit, pan and zoom, solid, wireframe and x-ray modes, grid, axes, bounding box and camera controls.
+- **Diagnoses the geometry.** Topology checks (watertightness, boundary edges, non-manifold edges, connected components, isolated vertices), geometry checks (degenerate faces, duplicate vertices and faces, area, volume), normals checks (winding consistency, flipped faces) and complexity metrics.
+- **Links findings to geometry.** The differentiator. Every issue carries the affected edges, faces or vertices, so clicking it highlights that region in the viewer and moves the camera to it.
+- **Exports reports.** Every inspection produces a machine-readable JSON report and a self-contained HTML report you can share.
+- **Organises your work.** Projects hold mesh versions and their inspection history, with statistics and diagnostics comparison between versions.
+
+## Try it today
+
+(Coming with the first release - see the milestone tags for what works now.)
+
+```bash
+git clone https://github.com/BhuwanJoshi-01/meshinspect.git
+cd meshinspect
+docker compose up --build   # postgres, api, engine and web
+```
+
+Reference: [architecture](docs/architecture.md) · [api](docs/api.md) · [mesh analysis](docs/mesh-analysis.md) · [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md) · [security](SECURITY.md)
+
+## How it works
+
+A Go API handles uploads, projects and jobs; a Python worker claims analysis jobs from a PostgreSQL queue and runs the geometry diagnostics with trimesh; the Vue frontend renders the model with Three.js and maps every issue back to the geometry it came from. See [docs/architecture.md](docs/architecture.md).
+
+## Roadmap
+
+| milestone | what lands | status |
+| --------- | ---------- | ------ |
+| M1 foundation | scaffold, STL upload, 3D viewer with controls | pending |
+| M2 analysis engine | trimesh pipeline, watertightness, edges, components | pending |
+| M3 visual diagnostics | issue panel, geometry highlighting, camera focus | pending |
+| M4 geometry intelligence | degenerate faces, duplicates, normals, complexity | pending |
+| M5 reports and projects | history, JSON/HTML export, version comparison | pending |
+| M6 production readiness | limits, tests, CI, docs, docker deployment | pending |
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through [SECURITY.md](SECURITY.md), not public issues.
+
+## License
+
+[Apache-2.0](LICENSE). Copyright 2026 Bhuwan Joshi. See [NOTICE](NOTICE).

@@ -1,0 +1,9 @@
+MeshInspect
+Copyright 2026 Bhuwan Joshi
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+The web UI bundles third-party components, each under its own license.
+Building it writes the list, with every license and copyright notice, to
+apps/web/dist/THIRD-PARTY-LICENSES.md.

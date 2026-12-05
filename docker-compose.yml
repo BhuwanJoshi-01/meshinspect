@@ -1,0 +1,22 @@
+# MeshInspect local stack.
+# Phase 0 skeleton: PostgreSQL only. The api, engine and web services land in Phase 1.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: meshinspect
+      POSTGRES_PASSWORD: meshinspect
+      POSTGRES_DB: meshinspect
+    ports:
+      - '54330:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U meshinspect']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
