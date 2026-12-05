@@ -33,6 +33,20 @@ def non_manifold_edges(mesh: trimesh.Trimesh) -> np.ndarray:
     return unique_edges[counts > 2]
 
 
+def edge_segments(mesh: trimesh.Trimesh, edges: np.ndarray) -> list[tuple[float, ...]]:
+    """World-space endpoints (6 floats) of each edge row."""
+    return [
+        tuple(float(c) for c in mesh.vertices[edge[0]])
+        + tuple(float(c) for c in mesh.vertices[edge[1]])
+        for edge in edges
+    ]
+
+
+def face_triangles(mesh: trimesh.Trimesh, face_indices: list[int]) -> list[tuple[float, ...]]:
+    """World-space corners (9 floats) of each face index."""
+    return [tuple(float(c) for c in mesh.triangles[i].ravel()) for i in face_indices]
+
+
 def flipped_face_indices(mesh: trimesh.Trimesh) -> list[int]:
     """Faces whose normal disagrees with an adjacent face's normal."""
     if len(mesh.face_adjacency) == 0:
@@ -64,6 +78,7 @@ def analyze(mesh: trimesh.Trimesh) -> list[MeshIssue]:
                 region="exact",
                 count=int(len(boundary)),
                 affected_edge_vertex_pairs=[(int(a), int(b)) for a, b in boundary],
+                affected_edge_segments=edge_segments(mesh, boundary),
             )
         )
 
@@ -82,6 +97,7 @@ def analyze(mesh: trimesh.Trimesh) -> list[MeshIssue]:
                 region="exact",
                 count=int(len(non_manifold)),
                 affected_edge_vertex_pairs=[(int(a), int(b)) for a, b in non_manifold],
+                affected_edge_segments=edge_segments(mesh, non_manifold),
             )
         )
 
@@ -100,6 +116,7 @@ def analyze(mesh: trimesh.Trimesh) -> list[MeshIssue]:
                 region="exact",
                 count=len(flipped),
                 affected_face_indices=flipped,
+                affected_face_triangles=face_triangles(mesh, flipped),
             )
         )
 

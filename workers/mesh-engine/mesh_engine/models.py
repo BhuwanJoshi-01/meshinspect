@@ -67,6 +67,12 @@ class MeshIssue:
     affected_face_indices: list[int] = field(default_factory=list)
     affected_edge_vertex_pairs: list[tuple[int, int]] = field(default_factory=list)
     affected_vertex_indices: list[int] = field(default_factory=list)
+    # World-space geometry for exact regions. Indices alone cannot cross the
+    # boundary between the engine (merged vertices) and the viewer (file
+    # vertex order), so exact issues carry coordinates.
+    affected_edge_segments: list[tuple[float, ...]] = field(default_factory=list)
+    affected_face_triangles: list[tuple[float, ...]] = field(default_factory=list)
+    affected_vertex_positions: list[tuple[float, ...]] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         payload: dict = {
@@ -85,6 +91,12 @@ class MeshIssue:
             payload["affectedEdgeVertexPairs"] = [list(pair) for pair in self.affected_edge_vertex_pairs]
         if self.affected_vertex_indices:
             payload["affectedVertexIndices"] = list(self.affected_vertex_indices)
+        if self.affected_edge_segments:
+            payload["affectedEdgeSegments"] = [list(seg) for seg in self.affected_edge_segments]
+        if self.affected_face_triangles:
+            payload["affectedFaceTriangles"] = [list(tri) for tri in self.affected_face_triangles]
+        if self.affected_vertex_positions:
+            payload["affectedVertexPositions"] = [list(pos) for pos in self.affected_vertex_positions]
         return payload
 
 

@@ -7,6 +7,8 @@
 
 MeshInspect is an open-source 3D mesh inspection and diagnostics platform. Upload STL, OBJ or PLY models, inspect them in an interactive 3D viewer, and run automated geometry diagnostics that find holes, non-manifold edges, flipped normals, degenerate faces and more. Every finding is linked to the actual geometry: click an issue and the viewer highlights the affected region and focuses the camera on it.
 
+![MeshInspect inspector: an open cube whose boundary edges are highlighted in red, with the diagnostics panel listing the open-boundary issue](docs/images/m3-diagnostics.png)
+
 > **Status: pre-release.** The project is under active development and nothing here is a stable release yet. The sections below describe what the application is built to do; each milestone tag on this repository marks what works today.
 
 ## What it does
@@ -46,7 +48,7 @@ A Go API handles uploads, projects and jobs; a Python worker claims analysis job
 | ------------------------ | --------------------------------------------------- | ------- |
 | M1 foundation            | scaffold, STL upload, 3D viewer with controls       | done    |
 | M2 analysis engine       | trimesh pipeline, watertightness, edges, components | done    |
-| M3 visual diagnostics    | issue panel, geometry highlighting, camera focus    | pending |
+| M3 visual diagnostics    | issue panel, geometry highlighting, camera focus    | done    |
 | M4 geometry intelligence | degenerate faces, duplicates, normals, complexity   | pending |
 | M5 reports and projects  | history, JSON/HTML export, version comparison       | pending |
 | M6 production readiness  | limits, tests, CI, docs, docker deployment          | pending |

@@ -5,6 +5,15 @@ Versions follow [semver.org](https://semver.org/). Dates are `YYYY-MM-DD`.
 
 ## Unreleased
 
+- Visual diagnostics: the inspector lists every issue with its severity and
+  count. Clicking one draws the affected edges, faces or vertices on top of
+  the model and tweens the camera onto them; checkboxes hide a highlight
+  again.
+- Exact-region issues now carry world-space coordinates, so highlighting does
+  not depend on the engine and the viewer agreeing about vertex order.
+- Connected bodies can be isolated from the toolbar when a mesh has more
+  than one.
+
 - Analysis pipeline: uploads are stored under uuid directories, queued in
   postgres and claimed by the Python worker with `FOR UPDATE SKIP LOCKED`.
   The topology and complexity analyzers report open boundaries, non-manifold

@@ -48,4 +48,21 @@ export interface MeshIssue {
    */
   affectedEdgeVertexPairs?: Array<[number, number]>;
   affectedVertexIndices?: number[];
+
+  /**
+   * World-space endpoints of each affected edge, as six floats per edge:
+   * x1, y1, z1, x2, y2, z2. Indices alone cannot cross the boundary between
+   * the engine (which merges duplicate vertices) and the viewer (which keeps
+   * the file's own vertex order), so exact-region issues carry coordinates.
+   */
+  affectedEdgeSegments?: Array<[number, number, number, number, number, number]>;
+  /**
+   * World-space corners of each affected triangle, as nine floats per
+   * triangle: x1..z3. Same reasoning as affectedEdgeSegments.
+   */
+  affectedFaceTriangles?: Array<
+    [number, number, number, number, number, number, number, number, number]
+  >;
+  /** World-space positions of affected vertices, three floats each. */
+  affectedVertexPositions?: Array<[number, number, number]>;
 }

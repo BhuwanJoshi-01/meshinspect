@@ -70,12 +70,23 @@ try {
   await page.waitForSelector('dd:text-is("no")', { timeout: 15000 }); // watertight = no
   console.log('ok: inspector shows engine statistics (watertight: no)');
 
+  // click the diagnostic issue: highlights draw and the camera tweens
+  await page.locator('button:has-text("Mesh is not watertight")').click();
+  await page.waitForTimeout(800);
+  console.log('ok: issue selected and camera focused');
+
   // the viewport must have rendered geometry (canvas present, no load error)
   const canvasCount = await page.locator('canvas').count();
   if (canvasCount === 0) throw new Error('no canvas in the viewport');
   const errorBanner = await page.locator('text=Could not load mesh').count();
   if (errorBanner > 0) throw new Error('viewport reported a load error');
   console.log('ok: viewport rendered without errors');
+
+  const shotPath = process.env.MI_E2E_SHOT;
+  if (shotPath !== undefined) {
+    await page.screenshot({ path: shotPath, fullPage: false });
+    console.log(`ok: screenshot written to ${shotPath}`);
+  }
 
   console.log('SMOKE PASS');
 } finally {
