@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
   type AnalysisResponse,
+  cancelJob as apiCancelJob,
   fetchMeshBytes,
   getAnalysis,
   type JobRecord,
@@ -168,5 +169,14 @@ export const useMeshStore = defineStore('meshes', () => {
     return meshes.value.find((mesh) => mesh.id === id);
   }
 
-  return { meshes, loading, error, refresh, upload, loadBytes, get };
+  async function cancelJob(jobId: string): Promise<void> {
+    error.value = null;
+    try {
+      await apiCancelJob(jobId);
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return { meshes, loading, error, refresh, upload, loadBytes, get, cancelJob };
 });

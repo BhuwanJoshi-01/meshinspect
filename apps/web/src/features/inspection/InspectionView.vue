@@ -73,6 +73,11 @@ function onIsolate(event: Event): void {
   viewport.value?.setIsolatedComponent(value >= 0 ? value : null);
 }
 
+function onCancelJob(): void {
+  const jobId = entry.value?.job?.id;
+  if (jobId !== undefined) void store.cancelJob(jobId);
+}
+
 const sizeRows = computed(() => {
   const geometry = info.value;
   const current = entry.value;
@@ -142,7 +147,7 @@ function statusText(): string {
     >
       <div class="flex items-center gap-1" role="group" aria-label="Shading mode">
         <button
-          v-for="m in (['solid', 'wireframe', 'xray'] as const)"
+          v-for="m in (['solid', 'wireframe', 'xray', 'normals'] as const)"
           :key="m"
           class="rounded px-2 py-1 capitalize"
           :class="mode === m ? 'bg-accent/15 text-accent' : 'text-ink-muted hover:text-ink'"
@@ -310,6 +315,13 @@ function statusText(): string {
       <span class="font-mono">{{ entry.name }}</span>
       <span v-if="info">Faces: {{ info.faceCount.toLocaleString() }}</span>
       <span>Units: {{ entry.unit }}</span>
+      <button
+        v-if="jobStatus === 'queued' || jobStatus === 'running'"
+        class="rounded border border-surface-border px-2 py-0.5 text-ink-muted hover:border-error hover:text-error"
+        @click="onCancelJob"
+      >
+        cancel analysis
+      </button>
       <span class="ml-auto">{{ statusText() }}</span>
     </footer>
   </div>

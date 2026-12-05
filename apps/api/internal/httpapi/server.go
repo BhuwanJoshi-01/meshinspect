@@ -50,6 +50,7 @@ func (s *Server) Router() chi.Router {
 			authed.Get("/meshes/{meshID}/analysis", s.handleGetAnalysis)
 			authed.Get("/jobs/{jobID}", s.handleGetJob)
 			authed.Get("/jobs/{jobID}/events", s.handleJobEvents)
+			authed.Post("/jobs/{jobID}/cancel", s.handleCancelJob)
 		})
 	})
 

@@ -6,7 +6,7 @@ import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import type { MeshFormat } from '../../stores/meshes.ts';
 
-export type ViewMode = 'solid' | 'wireframe' | 'xray';
+export type ViewMode = 'solid' | 'wireframe' | 'xray' | 'normals';
 export type Projection = 'perspective' | 'orthographic';
 
 export interface GeometryInfo {
@@ -69,6 +69,7 @@ export class MeshViewer {
   private boundingSphere = new THREE.Sphere();
 
   private overlays = new Map<string, THREE.Group>();
+  private normalsLines: THREE.LineSegments | null = null;
   private focusAnim: FocusAnim | null = null;
   private components: number[][] = [];
   private isolatedComponent: number | null = null;
@@ -137,6 +138,7 @@ export class MeshViewer {
       .setFromObject(parsed)
       .getBoundingSphere(new THREE.Sphere());
     this.computeComponents();
+    this.buildNormalsLines();
 
     // scale helpers to the model so the grid stays useful for any unit
     const radius = Math.max(this.boundingSphere.radius, 1e-6);
@@ -517,6 +519,8 @@ export class MeshViewer {
     cancelAnimationFrame(this.animationId);
     this.resizeObserver.disconnect();
     this.clearModel();
+    this.clearNormalsLines();
+    this.clearIssues();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -556,8 +560,80 @@ export class MeshViewer {
         material.depthWrite = false;
         material.side = THREE.DoubleSide;
         break;
+      case 'normals':
+        material.wireframe = false;
+        material.transparent = true;
+        material.opacity = 0.12;
+        material.depthWrite = false;
+        material.side = THREE.FrontSide;
+        break;
     }
     material.needsUpdate = true;
+    if (this.normalsLines !== null) this.normalsLines.visible = this.mode === 'normals';
+  }
+
+  /**
+   * One line per face from its centre along its normal, built from the
+   * position attribute alone so it works for indexed and unindexed geometry
+   * alike. Hidden unless the normals mode is active.
+   */
+  private buildNormalsLines(): void {
+    this.clearNormalsLines();
+    if (this.mesh === null) return;
+
+    const geometry = this.mesh.geometry as THREE.BufferGeometry;
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const faceCount = geometry.index ? geometry.index.count / 3 : position.count / 3;
+    const positions: number[] = [];
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const edge1 = new THREE.Vector3();
+    const edge2 = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const vertex = (i: number): THREE.Vector3 =>
+      new THREE.Vector3(position.getX(i), position.getY(i), position.getZ(i));
+    const scale = Math.max(this.boundingSphere.radius, 1e-6) * 0.06;
+
+    for (let face = 0; face < faceCount; face += 1) {
+      const i0 = geometry.index ? geometry.index.getX(face * 3) : face * 3;
+      const i1 = geometry.index ? geometry.index.getX(face * 3 + 1) : face * 3 + 1;
+      const i2 = geometry.index ? geometry.index.getX(face * 3 + 2) : face * 3 + 2;
+      a.copy(vertex(i0));
+      b.copy(vertex(i1));
+      c.copy(vertex(i2));
+      const center = a.clone().add(b).add(c).divideScalar(3);
+      edge1.subVectors(b, a);
+      edge2.subVectors(c, a);
+      normal.crossVectors(edge1, edge2);
+      if (normal.lengthSq() < 1e-24) continue;
+      normal.normalize();
+      positions.push(center.x, center.y, center.z);
+      positions.push(
+        center.x + normal.x * scale,
+        center.y + normal.y * scale,
+        center.z + normal.z * scale,
+      );
+    }
+    if (positions.length === 0) return;
+
+    const lineGeometry = new THREE.BufferGeometry();
+    lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    this.normalsLines = new THREE.LineSegments(
+      lineGeometry,
+      new THREE.LineBasicMaterial({ color: 0x6fc2a8, depthTest: false, transparent: true }),
+    );
+    this.normalsLines.renderOrder = 15;
+    this.normalsLines.visible = false;
+    this.scene.add(this.normalsLines);
+  }
+
+  private clearNormalsLines(): void {
+    if (this.normalsLines === null) return;
+    this.scene.remove(this.normalsLines);
+    this.normalsLines.geometry.dispose();
+    (this.normalsLines.material as THREE.Material).dispose();
+    this.normalsLines = null;
   }
 
   private clearModel(): void {
