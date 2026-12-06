@@ -25,6 +25,8 @@
     "vue-tsc": "3.3.14"
   },
   "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
     "@meshinspect/shared-types": "workspace:*",
     "pinia": "4.1.0",
     "three": "0.187.0",
