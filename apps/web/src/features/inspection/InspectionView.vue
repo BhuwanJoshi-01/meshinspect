@@ -195,67 +195,82 @@ function statusText(): string {
   <div v-else class="flex h-full flex-col">
     <!-- toolbar -->
     <div
-      class="flex flex-wrap items-center gap-2 border-b border-surface-border bg-surface-raised px-3 py-2 text-xs"
+      class="flex h-11 shrink-0 flex-wrap items-center gap-3 border-b border-surface-border bg-surface px-3 text-xs"
     >
-      <div class="flex items-center gap-1" role="group" aria-label="Shading mode">
+      <div class="seg" role="group" aria-label="Shading mode">
         <button
           v-for="m in (['solid', 'wireframe', 'xray', 'normals'] as const)"
           :key="m"
-          class="rounded px-2 py-1 capitalize"
-          :class="mode === m ? 'bg-accent/15 text-accent' : 'text-ink-muted hover:text-ink'"
+          class="seg-item"
           :aria-pressed="mode === m"
           @click="mode = m"
         >
           {{ m }}
         </button>
       </div>
-      <span class="text-surface-border">|</span>
-      <label class="flex items-center gap-1 text-ink-muted">
-        <input v-model="showGrid" type="checkbox" class="accent-accent" /> grid
-      </label>
-      <label class="flex items-center gap-1 text-ink-muted">
-        <input v-model="showAxes" type="checkbox" class="accent-accent" /> axes
-      </label>
-      <label class="flex items-center gap-1 text-ink-muted">
-        <input v-model="showBoundingBox" type="checkbox" class="accent-accent" /> bounding box
-      </label>
-      <span class="text-surface-border">|</span>
-      <button
-        class="rounded px-2 py-1"
-        :class="
-          projection === 'orthographic' ? 'bg-accent/15 text-accent' : 'text-ink-muted hover:text-ink'
-        "
-        :aria-pressed="projection === 'orthographic'"
-        @click="projection = projection === 'perspective' ? 'orthographic' : 'perspective'"
-      >
-        {{ projection }}
-      </button>
-      <button
-        class="rounded px-2 py-1 text-ink-muted hover:text-ink"
-        @click="viewport?.resetCamera()"
-      >
-        reset camera
-      </button>
+
+      <div class="seg" role="group" aria-label="Overlays">
+        <button
+          class="seg-item"
+          :aria-pressed="showGrid"
+          title="Toggle the ground grid"
+          @click="showGrid = !showGrid"
+        >
+          grid
+        </button>
+        <button
+          class="seg-item"
+          :aria-pressed="showAxes"
+          title="Toggle the axis helper"
+          @click="showAxes = !showAxes"
+        >
+          axes
+        </button>
+        <button
+          class="seg-item"
+          :aria-pressed="showBoundingBox"
+          title="Toggle the bounding box"
+          @click="showBoundingBox = !showBoundingBox"
+        >
+          bbox
+        </button>
+      </div>
+
+      <div class="seg" role="group" aria-label="Projection">
+        <button
+          v-for="p in (['perspective', 'orthographic'] as const)"
+          :key="p"
+          class="seg-item"
+          :aria-pressed="projection === p"
+          @click="projection = p"
+        >
+          {{ p === 'perspective' ? 'persp' : 'ortho' }}
+        </button>
+      </div>
+
+      <button class="btn btn-ghost text-xs" @click="viewport?.resetCamera()">Reset camera</button>
+
       <select
         v-if="componentTotal > 1"
-        class="rounded border border-surface-border bg-surface px-1 py-0.5 text-xs"
+        class="input w-auto py-0.5 text-xs"
         aria-label="Isolate connected body"
         @change="onIsolate"
       >
         <option :value="-1">all bodies</option>
         <option v-for="i in componentTotal" :key="i" :value="i - 1">body {{ i }}</option>
       </select>
+
       <button
-        class="ml-auto rounded px-2 py-1 text-ink-muted hover:text-ink"
+        class="btn btn-ghost ml-auto text-xs"
         :aria-expanded="panelOpen"
         @click="panelOpen = !panelOpen"
       >
-        {{ panelOpen ? 'hide panel ›' : '‹ show panel' }}
+        {{ panelOpen ? 'Hide panel' : 'Show panel' }}
       </button>
     </div>
 
     <div class="flex min-h-0 flex-1">
-      <!-- viewport: ~70% of the workspace -->
+      <!-- viewport: the star of the show -->
       <div class="relative min-h-0 flex-[7]">
         <MeshViewport
           ref="viewport"
@@ -271,121 +286,121 @@ function statusText(): string {
         />
         <p
           v-if="loadError !== null"
-          class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-error/15 px-4 py-2 text-sm text-error"
+          class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-md border border-error/40 bg-canvas/90 px-4 py-2 text-sm text-error"
           role="alert"
         >
           Could not load mesh: {{ loadError }}
         </p>
       </div>
 
-      <!-- right panel -->
+      <!-- inspector panel -->
       <aside
         v-if="panelOpen"
-        class="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l border-surface-border bg-surface-raised p-4 text-sm"
+        class="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-surface-border bg-surface text-sm"
       >
-        <section v-if="engineStats !== null">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            Engine statistics
-          </h2>
-          <dl class="mt-2 grid grid-cols-2 gap-y-1.5">
-            <template v-for="row in engineRows" :key="row.label">
-              <dt class="text-ink-muted">{{ row.label }}</dt>
-              <dd class="text-right font-mono text-xs">{{ row.value }}</dd>
-            </template>
-          </dl>
-          <div class="mt-3">
-            <h3 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              Diagnostics
-            </h3>
-            <p class="mb-2 mt-1 text-xs text-ink-muted">
-              Click an issue to highlight its geometry; uncheck to hide the highlight.
+        <section class="border-b border-surface-border/60 px-4 py-3">
+          <h2 class="section-title">Engine statistics</h2>
+          <template v-if="engineStats !== null">
+            <dl class="mt-2">
+              <div v-for="row in engineRows" :key="row.label" class="stat-row">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
+              </div>
+            </dl>
+            <p class="mt-3 text-xs text-ink-muted">
+              <span v-if="engineIssues.length > 0" class="text-warning">
+                {{ engineIssues.length }} diagnostic issue{{ engineIssues.length === 1 ? '' : 's' }}
+                found
+              </span>
+              <span v-else class="text-info">No issues found.</span>
+              Click an issue below to see it in the viewer.
             </p>
-            <DiagnosticsPanel
-              v-if="engineIssues.length > 0"
-              :issues="engineIssues"
-              @select="onSelectIssue"
-              @toggle="onToggleIssue"
-            />
-            <p v-else class="text-xs text-info">
-              No issues found by the topology and complexity analyzers.
+            <p class="mt-1 font-mono text-2xs text-ink-faint">
+              engine {{ entry.analysis?.engine_version }} ·
+              {{ entry.analysis?.duration_ms ?? '-' }} ms
             </p>
-          </div>
-          <p class="mt-1 text-[11px] text-ink-muted/70">
-            engine {{ entry.analysis?.engine_version }} in
-            {{ entry.analysis?.duration_ms ?? '-' }} ms
-          </p>
-        </section>
-        <section v-else>
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            Engine statistics
-          </h2>
-          <p class="mt-2 text-xs text-ink-muted">
+          </template>
+          <p v-else class="mt-2 text-xs text-ink-muted">
             {{ statusText() }}
             <span v-if="jobStatus === 'running'">…</span>
           </p>
         </section>
 
-        <section>
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Mesh statistics</h2>
-          <dl v-if="info" class="mt-2 grid grid-cols-2 gap-y-1.5">
-            <dt class="text-ink-muted">Vertices</dt>
-            <dd class="text-right font-mono text-xs">{{ info.vertexCount.toLocaleString() }}</dd>
-            <dt class="text-ink-muted">Faces</dt>
-            <dd class="text-right font-mono text-xs">{{ info.faceCount.toLocaleString() }}</dd>
-            <template v-for="row in sizeRows" :key="row.axis">
-              <dt class="text-ink-muted">Size {{ row.axis }}</dt>
-              <dd class="text-right font-mono text-xs">{{ row.value }}</dd>
-            </template>
-          </dl>
-          <p v-else class="mt-2 text-xs text-ink-muted">
-            {{ loadError !== null ? 'Load failed.' : 'Loading geometry…' }}
-          </p>
+        <section v-if="engineIssues.length > 0" class="border-b border-surface-border/60 px-4 py-3">
+          <h2 class="section-title">Diagnostics</h2>
+          <div class="mt-2">
+            <DiagnosticsPanel
+              :issues="engineIssues"
+              @select="onSelectIssue"
+              @toggle="onToggleIssue"
+            />
+          </div>
         </section>
 
-        <section>
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">File</h2>
-          <dl class="mt-2 grid grid-cols-2 gap-y-1.5">
-            <dt class="text-ink-muted">Name</dt>
-            <dd class="truncate text-right font-mono text-xs" :title="entry.name">
-              {{ entry.name }}
-            </dd>
-            <dt class="text-ink-muted">Format</dt>
-            <dd class="text-right uppercase">{{ entry.format }}</dd>
-            <dt class="text-ink-muted">Size</dt>
-            <dd class="text-right">{{ formatBytes(entry.sizeBytes) }}</dd>
-            <dt class="text-ink-muted">Units</dt>
-            <dd class="text-right">{{ entry.unit }}</dd>
+        <section v-if="info !== null" class="border-b border-surface-border/60 px-4 py-3">
+          <h2 class="section-title">Mesh statistics</h2>
+          <dl class="mt-2">
+            <div class="stat-row">
+              <dt>Vertices</dt>
+              <dd>{{ info.vertexCount.toLocaleString() }}</dd>
+            </div>
+            <div class="stat-row">
+              <dt>Faces</dt>
+              <dd>{{ info.faceCount.toLocaleString() }}</dd>
+            </div>
+            <div v-for="row in sizeRows" :key="row.axis" class="stat-row">
+              <dt>Size {{ row.axis }}</dt>
+              <dd>{{ row.value }}</dd>
+            </div>
           </dl>
         </section>
 
-        <section v-if="latestAnalysisId !== ''">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Reports</h2>
+        <section class="border-b border-surface-border/60 px-4 py-3">
+          <h2 class="section-title">File</h2>
+          <dl class="mt-2">
+            <div class="stat-row">
+              <dt>Name</dt>
+              <dd class="truncate font-sans" :title="entry.name">{{ entry.name }}</dd>
+            </div>
+            <div class="stat-row">
+              <dt>Format</dt>
+              <dd>{{ entry.format.toUpperCase() }}</dd>
+            </div>
+            <div class="stat-row">
+              <dt>Size</dt>
+              <dd>{{ formatBytes(entry.sizeBytes) }}</dd>
+            </div>
+            <div class="stat-row">
+              <dt>Units</dt>
+              <dd>{{ entry.unit }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="latestAnalysisId !== ''" class="border-b border-surface-border/60 px-4 py-3">
+          <h2 class="section-title">Reports</h2>
           <div class="mt-2 flex gap-2">
-            <button
-              class="rounded border border-surface-border px-2 py-1 text-xs hover:border-accent hover:text-accent disabled:opacity-50"
-              :disabled="reportBusy"
-              @click="onDownloadJson"
-            >
+            <button class="btn btn-ghost text-xs" :disabled="reportBusy" @click="onDownloadJson">
               JSON report
             </button>
-            <button
-              class="rounded border border-surface-border px-2 py-1 text-xs hover:border-accent hover:text-accent disabled:opacity-50"
-              :disabled="reportBusy"
-              @click="onDownloadHtml"
-            >
+            <button class="btn btn-ghost text-xs" :disabled="reportBusy" @click="onDownloadHtml">
               HTML report
             </button>
           </div>
         </section>
 
-        <section v-if="history.length > 0">
-          <h2 class="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            Inspection history
-          </h2>
-          <ul class="mt-2 flex flex-col gap-1">
-            <li v-for="item in history" :key="item.id" class="flex justify-between gap-2 text-xs">
-              <span class="text-ink-muted">{{ new Date(item.finished_at).toLocaleString() }}</span>
-              <span class="font-mono">
+        <section v-if="history.length > 0" class="px-4 py-3">
+          <h2 class="section-title">Inspection history</h2>
+          <ul class="mt-2 flex flex-col gap-1.5">
+            <li
+              v-for="item in history"
+              :key="item.id"
+              class="flex items-baseline justify-between gap-2 text-xs"
+            >
+              <span class="font-mono text-ink-faint">
+                {{ new Date(item.finished_at).toLocaleString() }}
+              </span>
+              <span class="font-mono text-ink-muted">
                 {{ item.issue_count >= 0 ? `${item.issue_count} issues` : 'issues n/a' }} ·
                 {{ item.duration_ms }} ms
               </span>
@@ -397,19 +412,21 @@ function statusText(): string {
 
     <!-- status bar -->
     <footer
-      class="flex items-center gap-4 border-t border-surface-border bg-surface-raised px-3 py-1.5 text-xs text-ink-muted"
+      class="flex h-9 shrink-0 items-center gap-4 border-t border-surface-border bg-surface px-3 font-mono text-2xs text-ink-faint"
     >
-      <span class="font-mono">{{ entry.name }}</span>
-      <span v-if="info">Faces: {{ info.faceCount.toLocaleString() }}</span>
-      <span>Units: {{ entry.unit }}</span>
-      <button
-        v-if="jobStatus === 'queued' || jobStatus === 'running'"
-        class="rounded border border-surface-border px-2 py-0.5 text-ink-muted hover:border-error hover:text-error"
-        @click="onCancelJob"
-      >
-        cancel analysis
-      </button>
-      <span class="ml-auto">{{ statusText() }}</span>
+      <span>{{ entry.name }}</span>
+      <span v-if="info">faces {{ info.faceCount.toLocaleString() }}</span>
+      <span>units {{ entry.unit }}</span>
+      <span class="ml-auto flex items-center gap-3">
+        <button
+          v-if="jobStatus === 'queued' || jobStatus === 'running'"
+          class="btn btn-danger-ghost text-2xs"
+          @click="onCancelJob"
+        >
+          Cancel analysis
+        </button>
+        <span :class="jobStatus === 'failed' ? 'text-error' : ''">{{ statusText() }}</span>
+      </span>
     </footer>
   </div>
 </template>

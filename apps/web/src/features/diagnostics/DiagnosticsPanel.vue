@@ -15,7 +15,7 @@ function isVisible(issue: MeshIssue): boolean {
   return visible[issue.id] ?? true;
 }
 
-function dotClass(severity: Severity): string {
+function barClass(severity: Severity): string {
   switch (severity) {
     case 'error':
       return 'bg-error';
@@ -36,32 +36,41 @@ function onToggle(issue: MeshIssue, event: Event): void {
 </script>
 
 <template>
-  <ul class="flex flex-col gap-1.5">
+  <ul class="flex flex-col gap-2">
     <li
       v-for="issue in props.issues"
       :key="issue.id"
-      class="rounded border border-surface-border/60 bg-surface"
+      class="overflow-hidden rounded-md border border-surface-border bg-canvas"
     >
       <button
         type="button"
-        class="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-surface-raised"
+        class="flex w-full cursor-pointer items-stretch gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-surface-raised/60"
         :title="issue.description"
         @click="emit('select', issue)"
       >
-        <span class="h-2 w-2 shrink-0 rounded-full" :class="dotClass(issue.severity)"></span>
-        <span class="min-w-0 flex-1 truncate text-xs">{{ issue.title }}</span>
-        <span class="shrink-0 font-mono text-[11px] text-ink-muted">{{ issue.count }}</span>
+        <span
+          class="w-0.5 shrink-0 self-stretch rounded-full"
+          :class="barClass(issue.severity)"
+          aria-hidden="true"
+        ></span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm text-ink">{{ issue.title }}</span>
+          <span class="mt-0.5 block font-mono text-2xs text-ink-faint">{{ issue.code }}</span>
+        </span>
+        <span class="pill self-center">
+          <span class="font-mono tabular-nums">{{ issue.count }}</span>
+        </span>
       </button>
-      <div class="flex items-center justify-between border-t border-surface-border/40 px-2 py-1">
-        <code class="text-[11px] text-ink-muted">{{ issue.code }}</code>
-        <label class="flex items-center gap-1 text-[11px] text-ink-muted">
+      <div class="flex items-center justify-between border-t border-surface-border/50 px-2.5 py-1.5">
+        <span class="text-2xs text-ink-faint">{{ issue.region }}</span>
+        <label class="flex cursor-pointer items-center gap-1.5 text-2xs text-ink-muted">
           <input
             type="checkbox"
             class="accent-accent"
             :checked="isVisible(issue)"
             @change="onToggle(issue, $event)"
           />
-          show
+          show highlight
         </label>
       </div>
     </li>
