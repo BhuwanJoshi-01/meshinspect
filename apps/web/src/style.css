@@ -35,7 +35,9 @@
 
   --color-ink: #e8edf2;
   --color-ink-muted: #9caab5;
-  --color-ink-faint: #67747f;
+  /* #7d8a95 keeps small meta text at ~4.9:1 on panel surfaces (AA);
+     the dimmer first draft measured 3.6:1. */
+  --color-ink-faint: #7d8a95;
 
   /* One accent. Severity reds/ambers/greens are the only other chroma so
      status never competes with the brand hue. */
